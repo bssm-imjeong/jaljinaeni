@@ -1,0 +1,16 @@
+# Web Framework
+fastapi==0.121.3
+uvicorn[standard]==0.38.0
+
+# Database
+sqlalchemy==2.0.44
+psycopg[binary]==3.2.12
+alembic==1.17.1
+
+# Validation & Configuration
+pydantic==2.12.4
+pydantic-settings==2.11.0
+python-dotenv==1.2.1
+
+# File Upload
+python-multipart==0.0.20
