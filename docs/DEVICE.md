@@ -1,0 +1,216 @@
+# DEVICE — 라즈베리파이 에이전트
+
+우체통 안의 파이에서 도는 파이썬 프로그램이다. 서버에 WebSocket으로 붙어서 편지를 받아 인쇄하고, 버튼과 센서 입력을 서버로 보낸다.
+
+## 1. 환경
+
+| 항목 | 내용 |
+|---|---|
+| 보드 | Raspberry Pi 4 |
+| OS | Ubuntu |
+| 파이썬 | 3.10 이상 |
+| 프린터 | Bisofice 58mm 감열 프린터 (USB 연결) |
+| 소리 | 3.5mm 단자 → Coms BT426 스피커, GPIO 부저 |
+
+### 패키지
+
+```bash
+sudo apt install python3-venv python3-lgpio mpg123 libusb-1.0-0
+pip install gpiozero lgpio websockets python-escpos pillow python-dotenv
+```
+
+Ubuntu에서는 RPi.GPIO가 잘 안 된다. gpiozero + lgpio 조합을 쓴다.
+
+```bash
+export GPIOZERO_PIN_FACTORY=lgpio
+```
+
+## 2. 핀 맵 (BCM 번호)
+
+아직 배선 전이라 제안값이다. 배선하면서 바뀌면 이 표와 `hardware/wiring/`을 같이 고친다.
+
+| 부품 | GPIO | 물리 핀 | 비고 |
+|---|---|---|---|
+| 서보 (깃발) 신호 | 18 | 12 | 전원은 5V(핀 2), GND 공통 |
+| LED (알림등) | 23 | 16 | 220Ω 저항 직렬 |
+| 부저 | 24 | 18 | 액티브 부저 |
+| 버튼 "고마워" | 5 | 29 | 반대쪽은 GND, 내부 풀업 |
+| 버튼 "사랑해" | 6 | 31 | 〃 |
+| 버튼 "보고싶어" | 13 | 33 | 〃 |
+| 적외선 센서 DO | 17 | 11 | VCC 3.3V(핀 1) |
+
+적외선 센서는 3.3V로 쓴다. 5V로 쓰면 DO가 5V로 나와서 GPIO가 상할 수 있다.
+
+## 3. 동작
+
+### 상태
+
+```
+          new_letter 수신
+ [대기] ───────────────────> [편지 있음]
+   ^      인쇄 → 깃발 올림       │
+   │      LED 켬 → 소리         │
+   └────────────────────────────┘
+      종이 꺼냄(센서) 또는 버튼
+      깃발 내림, LED 끔, read 전송
+```
+
+- 대기: 깃발 내림, LED 꺼짐
+- 편지 있음: 깃발 올림, LED 켜짐. 이 상태에서 편지가 더 오면 인쇄만 하고 소리를 다시 낸다.
+
+### new_letter를 받았을 때
+
+1. 큐에 넣는다. 인쇄는 한 번에 하나씩 한다.
+2. `render.py`로 384px 폭 이미지를 만든다.
+3. `printer.py`로 인쇄하고 여백을 더 낸다.
+4. 성공하면 깃발 올림, LED 켬, 부저, 음성 순서로 실행하고 `printed`를 보낸다.
+5. 실패하면 `error`를 보내고 30초 뒤 다시 시도한다. 3번 실패하면 멈춘다.
+
+### 버튼을 눌렀을 때
+
+1. `quick_reply`를 보낸다 (`thanks` / `love` / `miss`).
+2. 부저를 짧게 한 번 울려서 눌렸다는 걸 알려준다.
+3. "편지 있음" 상태였으면 깃발을 내리고 LED를 끈다.
+4. 3초 동안은 다시 눌러도 무시한다.
+
+서버가 `quick_reply`를 받으면 읽음 처리도 같이 하므로 `read`를 따로 보내지 않는다.
+
+### 종이를 꺼냈을 때
+
+센서는 슬롯 아래 앞벽 창에서 늘어진 종이를 본다.
+
+1. 인쇄가 끝나고 2초 뒤부터 센서를 본다.
+2. 종이가 보이다가 1초 넘게 안 보이면 꺼낸 것으로 본다.
+3. `read`(`source: sensor`)를 보내고 깃발을 내리고 LED를 끈다.
+
+인쇄 직후에 종이가 아예 감지되지 않으면(말려서 센서를 벗어남) 센서 판단을 포기하고 버튼 읽음만 쓴다.
+센서 모듈의 가변저항으로 감도를 맞춘다. 종이가 있을 때 모듈 LED가 켜지고 없으면 꺼지면 된다.
+
+## 4. 프린터
+
+Bisofice 58mm USB 감열 프린터. 상품 페이지에 ESC/POS 지원이 확실히 적혀 있지 않았다.
+프린터가 온 날 아래 순서로 바로 확인한다.
+
+### 도착하면 할 일
+
+1. 파이에 USB로 꽂고 `lsusb`로 보이는지 확인한다. VID와 PID를 `.env`에 적는다.
+2. `scripts/test_print.py`로 영어 한 줄을 찍어 본다.
+3. Pillow로 만든 한글 이미지를 찍어 본다.
+4. 10분 넘게 그냥 둔 뒤 다시 찍어 본다 (자동 꺼짐 확인).
+5. 종이가 나오는 방향, 슬롯 위치, 전원 버튼 위치, 본체 크기를 재서 HARDWARE.md에 적는다.
+
+### 출력 코드
+
+```python
+from escpos.printer import Usb
+
+p = Usb(PRINTER_VID, PRINTER_PID)
+p.image(letter_image)   # 384px 폭, 흑백(1bit) PIL 이미지
+p.text("\n\n\n\n\n")    # 종이가 슬롯 밖으로 나오게 여백
+p.close()
+```
+
+권한 에러가 나면 udev 규칙을 추가한다.
+
+```
+# /etc/udev/rules.d/99-printer.rules
+SUBSYSTEM=="usb", ATTR{idVendor}=="xxxx", ATTR{idProduct}=="xxxx", MODE="0666"
+```
+
+### 안 될 때
+
+| 증상 | 해볼 것 |
+|---|---|
+| `lsusb`에 안 보임 | 케이블이 충전 전용인지 확인. 데이터 케이블로 바꾼다 |
+| python-escpos로 연결이 안 됨 | `/dev/usb/lp0`가 생겼는지 보고 `escpos.printer.File("/dev/usb/lp0")`로 시도 |
+| 글자는 되는데 이미지가 깨짐 | `p.image(img, impl="bitImageColumn")` 등 다른 방식으로 시도. 이미지를 256줄씩 나눠 보낸다 |
+| USB로 아예 안 됨 | 블루투스로 페어링해서 `rfcomm` 시리얼로 ESC/POS를 보낸다 |
+| 가만히 두면 꺼짐 | USB를 계속 꽂아 둔다. 그래도 꺼지면 5분마다 상태 조회 명령을 보낸다. 마지막 수단은 서보로 전원 버튼 누르기 |
+
+`printer.py`는 `print_image(img) -> bool` 하나만 밖으로 내놓는다. 연결 방식이 바뀌어도 다른 코드는 안 고치게 하기 위해서다.
+
+### 이미지 만들기
+
+- 폭 384px, 높이는 내용에 따라 늘어난다.
+- 폰트는 `assets/fonts/`의 TTF를 쓴다. 배치는 DESIGN.md의 인쇄물 항목을 따른다.
+- 마지막에 `img.convert("1")`로 흑백으로 바꾼다.
+- `render.py`는 파이가 없어도 PC에서 돌아가게 만든다. PNG로 저장해서 모양을 먼저 확인할 수 있다.
+
+## 5. 서보
+
+```python
+from gpiozero import AngularServo
+
+flag = AngularServo(18, min_angle=0, max_angle=90,
+                    min_pulse_width=0.0005, max_pulse_width=0.0024)
+flag.angle = 90    # 올림
+sleep(0.5)
+flag.detach()      # 떨림 방지
+```
+
+- lgpio는 소프트웨어 PWM이라 계속 신호를 주면 서보가 떤다. 움직인 뒤에는 `detach()`로 신호를 끊는다.
+- 올림과 내림 각도는 조립한 뒤 맞춰서 `.env`에 둔다 (`FLAG_UP_ANGLE`, `FLAG_DOWN_ANGLE`).
+
+## 6. 소리
+
+```bash
+mpg123 -q assets/sounds/letter_arrived.mp3
+```
+
+- 음성은 미리 만든 mp3를 재생한다. 실행할 때 TTS로 만들지 않는다.
+- Ubuntu는 기본 출력이 HDMI로 잡힐 수 있다. `pactl list short sinks`로 확인하고 3.5mm 단자로 바꾼다.
+- 어르신이 잘 들으시게 음성 파일 자체의 음량을 크게 만들어 둔다.
+
+## 7. 서버 연결
+
+- 주소: `{SERVER_WS_URL}/{DEVICE_ID}`
+- 연결되면 `hello`를 보내고, 30초마다 `heartbeat`를 보낸다.
+- 끊기면 1초, 2초, 4초 … 최대 30초 간격으로 다시 연결한다.
+- 연결이 없는 동안 누른 버튼 답장은 최대 10개까지 모아 뒀다가 연결되면 보낸다.
+- 이벤트 형식은 API.md를 따른다.
+
+## 8. 자동 시작
+
+```ini
+# /etc/systemd/system/jaljinaeni.service
+[Unit]
+Description=Jaljinaeni mailbox agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/jaljinaeni/device
+Environment=GPIOZERO_PIN_FACTORY=lgpio
+ExecStart=/home/ubuntu/jaljinaeni/device/.venv/bin/python -m agent
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl enable --now jaljinaeni
+journalctl -u jaljinaeni -f    # 로그 보기
+```
+
+## 9. .env
+
+```
+DEVICE_ID=mailbox-a
+SERVER_WS_URL=wss://서버주소/ws/device
+PRINTER_VID=0x0000
+PRINTER_PID=0x0000
+FLAG_UP_ANGLE=90
+FLAG_DOWN_ANGLE=0
+MOCK_HARDWARE=0
+```
+
+`MOCK_HARDWARE=1`이면 GPIO와 프린터 대신 로그만 찍는다. 부품이 오기 전이나 노트북에서 서버 연동을 테스트할 때 쓴다.
+
+## 10. 전원
+
+- 파이 4는 5V 3A 어댑터를 쓴다.
+- 프린터는 배터리가 들어 있고 파이 USB로 충전하면서 쓴다.
+- 인쇄할 때 파이가 재부팅되거나 저전압 경고가 뜨면 프린터 충전만 별도 충전기로 옮긴다.
