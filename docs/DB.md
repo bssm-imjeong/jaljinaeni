@@ -1,0 +1,89 @@
+# DB — 테이블 설계
+
+SQLite를 쓴다. 필요해지면 MySQL로 옮길 수 있게 SQLAlchemy 모델로 만든다.
+시각은 모두 UTC로 저장한다.
+
+## 관계
+
+```
+devices 1 ── N letters (from_device)
+devices 1 ── N letters (to_device)
+devices 1 ── N alerts
+letters 1 ── N alerts
+devices.pair_id ── devices.id (서로를 가리킴)
+```
+
+## devices
+
+우체통. 처음에 `seed.py`로 2대를 넣는다.
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `id` | TEXT, PK | `mailbox-a`, `mailbox-b`. QR과 WebSocket 경로에 쓴다 |
+| `name` | TEXT | 화면에 보이는 이름 (예: 할머니 우체통) |
+| `pair_id` | TEXT, FK → devices.id | 짝 우체통 |
+| `last_seen` | DATETIME, NULL | 마지막 heartbeat 시각 |
+
+## letters
+
+웹 편지와 버튼 답장을 모두 여기에 저장한다.
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `id` | INTEGER, PK | 자동 증가 |
+| `from_device` | TEXT, FK → devices.id | 보낸 쪽 우체통 |
+| `to_device` | TEXT, FK → devices.id | 받는 쪽 우체통 |
+| `type` | TEXT | `text`, `quick` (`scan`은 나중에) |
+| `sender_name` | TEXT, NULL | 보낸 사람 이름. `quick`이면 우체통 이름을 넣는다 |
+| `content` | TEXT | 본문 또는 답장 문구 |
+| `image_path` | TEXT, NULL | 손편지 스캔용. 지금은 쓰지 않는다 |
+| `created_at` | DATETIME | 보낸 시각 |
+| `printed_at` | DATETIME, NULL | 인쇄가 끝난 시각 |
+| `read_at` | DATETIME, NULL | 읽은 시각 |
+
+인덱스
+
+- `(to_device, printed_at)`: 재연결 때 안 인쇄된 편지 찾기
+- `(to_device, read_at)`: 읽음 처리, 알림 검사
+- `created_at`: 편지함 정렬
+
+## alerts
+
+안부 알림 기록. 같은 편지로 알림이 여러 번 생기지 않게 하는 용도다.
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `id` | INTEGER, PK | 자동 증가 |
+| `device_id` | TEXT, FK → devices.id | 알림을 봐야 하는 쪽 (편지를 보낸 우체통) |
+| `letter_id` | INTEGER, FK → letters.id, NULL | 어떤 편지 때문인지. `offline`이면 NULL |
+| `type` | TEXT | `unread`, `offline` |
+| `sent_at` | DATETIME | 알림이 생긴 시각 |
+| `resolved_at` | DATETIME, NULL | 해결된 시각 (편지를 읽음, 다시 연결됨) |
+
+## 알림 규칙
+
+스케줄러가 10분마다 검사한다.
+
+| type | 생기는 조건 | 사라지는 조건 |
+|---|---|---|
+| `unread` | `printed_at`이 있고 `read_at`이 없는 편지가 `ALERT_UNREAD_DAYS`일 지남 | 그 편지가 읽음이 됨 |
+| `offline` | 짝 우체통의 `last_seen`이 10분 넘게 안 바뀜 | 다시 heartbeat가 옴 |
+
+`resolved_at`이 비어 있는 알림만 `GET /api/devices/{id}`에 나온다.
+
+## 처음 설계에서 추가한 컬럼
+
+계획 발표 때의 설계(노션 DB설계)에 없던 것들이다. 노션 문서도 같이 고친다.
+
+| 테이블 | 컬럼 | 이유 |
+|---|---|---|
+| letters | `sender_name` | 인쇄물과 편지함에 보낸 사람을 표시해야 한다 |
+| letters | `printed_at` | 우체통이 꺼져 있을 때 온 편지를 나중에 다시 보내려면 인쇄 여부를 알아야 한다 |
+| alerts | `letter_id`, `resolved_at` | 같은 알림이 반복해서 생기지 않게 하고, 해결된 알림을 숨기기 위해서다 |
+
+## 초기 데이터
+
+```
+mailbox-a  할머니 우체통    pair: mailbox-b
+mailbox-b  가족 우체통      pair: mailbox-a
+```

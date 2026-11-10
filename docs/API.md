@@ -1,0 +1,185 @@
+# API — REST와 WebSocket
+
+API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서는 이 문서를 기준으로 맞춘다.
+
+## 공통
+
+- Base URL: `/api`
+- 요청과 응답은 JSON
+- 시각은 UTC ISO 8601 (`2026-11-18T09:30:00Z`). 화면에 보여줄 때 한국 시간으로 바꾼다.
+- 에러 응답: `{"detail": "설명"}`
+
+| 코드 | 뜻 |
+|---|---|
+| 400 | 요청 값이 잘못됨 (빈 내용, 짝 없음 등) |
+| 404 | 편지나 우체통이 없음 |
+| 422 | 형식 오류 (FastAPI 기본 검증) |
+
+## REST
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| POST | `/api/letters` | 편지 보내기 |
+| GET | `/api/letters?device_id=` | 편지함 |
+| GET | `/api/letters/{id}` | 편지 하나와 상태 |
+| POST | `/api/letters/{id}/read` | 읽음 처리 (테스트, 예비용) |
+| GET | `/api/devices/{device_id}` | 우체통 상태와 안부 알림 |
+
+### Letter 객체
+
+```json
+{
+  "id": 12,
+  "from_device": "mailbox-b",
+  "to_device": "mailbox-a",
+  "type": "text",
+  "sender_name": "도윤",
+  "content": "할머니 잘 지내세요? 주말에 갈게요.",
+  "status": "printed",
+  "created_at": "2026-11-18T09:30:00Z",
+  "printed_at": "2026-11-18T09:30:06Z",
+  "read_at": null
+}
+```
+
+- `type`: `text`(웹에서 쓴 편지), `quick`(버튼 답장)
+- `status`: `sent`, `printed`, `read` (DB 컬럼이 아니라 시각으로 계산한 값)
+
+### POST /api/letters
+
+Request
+
+```json
+{
+  "from_device": "mailbox-b",
+  "sender_name": "도윤",
+  "content": "할머니 잘 지내세요? 주말에 갈게요."
+}
+```
+
+- `from_device`: QR에 들어 있던 우체통 ID. 받는 쪽은 짝으로 정해진다.
+- `sender_name`: 1~10자
+- `content`: 1~500자
+
+Response `201`: Letter 객체
+
+받는 우체통이 연결돼 있으면 바로 `new_letter`를 보낸다. 연결이 없어도 201을 돌려주고, 나중에 연결되면 보낸다.
+
+### GET /api/letters?device_id=mailbox-a
+
+그 우체통이 보내거나 받은 편지를 최신순으로 돌려준다.
+
+| 쿼리 | 기본값 | 설명 |
+|---|---|---|
+| `device_id` | (필수) | 우체통 ID |
+| `limit` | 50 | 최대 100 |
+| `before` | 없음 | 이 편지 ID보다 오래된 것만 |
+
+Response `200`
+
+```json
+{
+  "letters": [
+    { "id": 13, "direction": "sent", "type": "quick", "content": "사랑해", "...": "..." },
+    { "id": 12, "direction": "received", "type": "text", "...": "..." }
+  ]
+}
+```
+
+각 항목은 Letter 객체에 `direction`(`sent` / `received`)이 붙는다. 조회한 `device_id` 기준이다.
+
+### GET /api/letters/{id}
+
+Response `200`: Letter 객체. 웹의 편지 상태 화면이 5초마다 호출한다.
+
+### POST /api/letters/{id}/read
+
+Request body 없음. `read_at`이 비어 있으면 지금 시각을 넣는다. 이미 읽은 편지면 그대로 둔다.
+
+Response `200`: Letter 객체
+
+실제 읽음 처리는 우체통이 WebSocket `read`로 한다. 이 API는 테스트하거나 센서가 안 될 때 쓴다.
+
+### GET /api/devices/{device_id}
+
+Response `200`
+
+```json
+{
+  "id": "mailbox-b",
+  "name": "도윤이네 우체통",
+  "pair": {
+    "id": "mailbox-a",
+    "name": "할머니 우체통",
+    "online": true,
+    "last_seen": "2026-11-18T09:41:10Z",
+    "last_activity_at": "2026-11-18T08:02:00Z"
+  },
+  "online": true,
+  "last_seen": "2026-11-18T09:41:12Z",
+  "alerts": [
+    {
+      "id": 3,
+      "type": "unread",
+      "letter_id": 12,
+      "message": "보낸 편지를 2일째 읽지 않았어요",
+      "sent_at": "2026-11-20T09:30:00Z"
+    }
+  ]
+}
+```
+
+- `online`: 마지막 heartbeat가 90초 이내면 true
+- `last_activity_at`: 짝 우체통에서 마지막으로 읽음이나 버튼 답장이 있었던 시각
+- `alerts`: 이 우체통 쪽 가족이 봐야 할 알림. `type`은 `unread`(편지를 안 읽음), `offline`(짝 우체통 연결 끊김)
+
+## WebSocket
+
+- 경로: `/ws/device/{device_id}`
+- 우체통만 접속한다. 같은 ID로 새 연결이 오면 이전 연결을 끊는다.
+- 메시지 형식은 양쪽 모두 같다.
+
+```json
+{ "event": "이벤트 이름", "data": { } }
+```
+
+### 이벤트 목록
+
+| 이벤트 | 방향 | data | 설명 |
+|---|---|---|---|
+| `hello` | 우체통 → 서버 | `{ "version": "0.1.0", "printer_ok": true }` | 연결 직후 한 번. 서버는 안 인쇄된 편지를 다시 보낸다 |
+| `heartbeat` | 우체통 → 서버 | `{}` | 30초마다. 서버는 `last_seen`을 갱신한다 |
+| `new_letter` | 서버 → 우체통 | `{ "id", "type", "sender_name", "content", "created_at" }` | 인쇄할 편지 |
+| `printed` | 우체통 → 서버 | `{ "letter_id": 12 }` | 인쇄가 끝남. 서버는 `printed_at`을 기록한다 |
+| `read` | 우체통 → 서버 | `{ "source": "sensor" }` | 종이를 꺼냄. `source`는 `sensor` 또는 `button` |
+| `quick_reply` | 우체통 → 서버 | `{ "reply": "love" }` | 버튼 답장. `thanks` / `love` / `miss` |
+| `error` | 우체통 → 서버 | `{ "code": "paper_out", "letter_id": 12 }` | 인쇄 실패 등. `letter_id`는 없을 수 있다 |
+
+### 서버 동작
+
+- `hello`: 이 우체통 앞으로 온 편지 중 `printed_at`이 없는 것을 오래된 순서로 `new_letter`로 보낸다.
+- `printed`: 해당 편지의 `printed_at`을 채운다.
+- `read`: 이 우체통이 받은 편지 중 인쇄됐고 안 읽은 것을 모두 읽음으로 바꾼다.
+- `quick_reply`: `quick` 편지를 만들어 저장하고 짝 우체통에 `new_letter`로 보낸다. 그리고 `read`와 같은 읽음 처리를 한다.
+- `error`: 로그에 남긴다. `printed_at`은 채우지 않아서 다음 `hello` 때 다시 보내진다.
+
+### 빠른 답장 문구
+
+| reply | 인쇄 문구 |
+|---|---|
+| `thanks` | 고마워 |
+| `love` | 사랑해 |
+| `miss` | 보고싶어 |
+
+### error 코드
+
+| code | 뜻 |
+|---|---|
+| `printer_offline` | 프린터가 꺼졌거나 USB에서 안 보임 |
+| `paper_out` | 용지 없음 (프린터가 알려줄 때만) |
+| `print_failed` | 그 밖의 인쇄 실패 |
+
+## 확인이 필요한 것
+
+- 노션 API 명세서에 넣어 둔 이벤트 7개와 이름이나 data가 다르면 한쪽으로 맞춘다.
+- 우체통 인증은 넣지 않았다. 외부에 공개된 서버라서 걱정되면 WebSocket 접속 때 `?token=` 값을 확인하는 정도만 추가한다.
