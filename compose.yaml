@@ -1,0 +1,50 @@
+services:
+
+  # ========================================
+  # React + Nginx
+  # ========================================
+
+  web:
+    container_name: jaljinaeni-web
+
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    ports:
+      - "80:80"
+
+    depends_on:
+      api:
+        condition: service_started
+
+    networks:
+      - jaljinaeni-network
+
+  # ========================================
+  # FastAPI
+  # ========================================
+
+  api:
+    container_name: jaljinaeni-api
+
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    env_file:
+      - ./server/.env
+
+    expose:
+      - "8000"
+
+    networks:
+      - jaljinaeni-network
+
+networks:
+  jaljinaeni-network:
+    driver: bridge
