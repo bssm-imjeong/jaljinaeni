@@ -1,0 +1,19 @@
+/* 잘지내니 디자인 토큰 (docs/DESIGN.md). 색과 서체는 이 변수만 쓴다. */
+@theme {
+  --color-cream: #fff7ee;
+  --color-paper: #ffffff;
+  --color-letter-pink: #f4a3b4;
+  --color-pink-soft: #ffe3e8;
+  --color-postbox-red: #e2574c;
+  --color-cocoa: #4a3228;
+  --color-cocoa-soft: #8c7468;
+  --color-paper-line: #f3e6dc;
+  --color-thanks: #ffd666;
+  --color-love: #f4a3b4;
+  --color-miss: #9cd3f5;
+
+  --font-display: "Jua", sans-serif;
+  --font-body: "Gothic A1", sans-serif;
+
+  --radius-card: 16px;
+}
