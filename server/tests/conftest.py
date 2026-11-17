@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 
 # app을 import하기 전에 테스트용 DB를 정해야 한다.
+# 운영은 PostgreSQL이지만 테스트는 따로 DB 서버 없이 돌도록 SQLite 파일을 쓴다.
 _db_dir = tempfile.mkdtemp(prefix="jaljinaeni-test-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_db_dir) / 'test.db'}"
 

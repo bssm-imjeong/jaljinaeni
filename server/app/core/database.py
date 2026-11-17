@@ -19,11 +19,11 @@ class Base(DeclarativeBase):
 class UTCDateTime(TypeDecorator):
     """시각을 UTC로 저장하고 UTC aware datetime으로 돌려준다.
 
-    SQLite는 타임존을 저장하지 않아서 읽으면 naive datetime이 된다. 그대로 두면
-    aware datetime과 비교할 때 TypeError가 나므로 여기서 맞춘다.
+    PostgreSQL에서는 timestamptz로 저장된다. 테스트에 쓰는 SQLite는 타임존을 저장하지 않아
+    naive datetime으로 읽히므로, 읽을 때 UTC로 맞춰서 aware datetime끼리 비교할 수 있게 한다.
     """
 
-    impl = DateTime
+    impl = DateTime(timezone=True)
     cache_ok = True
 
     def process_bind_param(self, value: datetime | None, dialect) -> datetime | None:
@@ -31,12 +31,14 @@ class UTCDateTime(TypeDecorator):
             return None
         if value.tzinfo is None:
             raise ValueError("naive datetime is not allowed; use utc_now()")
-        return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value.astimezone(timezone.utc)
 
     def process_result_value(self, value: datetime | None, dialect) -> datetime | None:
         if value is None:
             return None
-        return value.replace(tzinfo=timezone.utc)
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
 
 
 def utc_now() -> datetime:

@@ -1,7 +1,11 @@
 # DB — 테이블 설계
 
-SQLite를 쓴다. 필요해지면 MySQL로 옮길 수 있게 SQLAlchemy 모델로 만든다.
-시각은 모두 UTC로 저장한다.
+외부 서버에서 따로 운영하는 PostgreSQL을 쓴다. Docker Compose에서 DB 컨테이너는 만들지 않는다.
+접속 정보는 `server/.env`의 `DATABASE_URL`(`postgresql+psycopg://...`)에 두고 코드에 적지 않는다.
+모델은 SQLAlchemy 2.x로 만들고, 테스트(pytest)는 DB 서버 없이 SQLite 파일로 돌린다.
+시각은 모두 UTC로 저장한다 (PostgreSQL `timestamptz`).
+
+테이블은 지금은 서버가 시작할 때 `create_all`로 만든다. 운영 데이터가 생기면 Alembic 마이그레이션으로 바꾼다.
 
 ## 관계
 
@@ -22,7 +26,7 @@ devices.pair_id ── devices.id (서로를 가리킴)
 | `id` | TEXT, PK | `mailbox-a`, `mailbox-b`. QR과 WebSocket 경로에 쓴다 |
 | `name` | TEXT | 화면에 보이는 이름 (예: 할머니 우체통) |
 | `pair_id` | TEXT, FK → devices.id | 짝 우체통 |
-| `last_seen` | DATETIME, NULL | 마지막 heartbeat 시각 |
+| `last_seen` | TIMESTAMPTZ, NULL | 마지막 heartbeat 시각 |
 
 ## letters
 
@@ -30,16 +34,16 @@ devices.pair_id ── devices.id (서로를 가리킴)
 
 | 컬럼 | 타입 | 설명 |
 |---|---|---|
-| `id` | INTEGER, PK | 자동 증가 |
+| `id` | INTEGER, PK | 자동 증가 (identity) |
 | `from_device` | TEXT, FK → devices.id | 보낸 쪽 우체통 |
 | `to_device` | TEXT, FK → devices.id | 받는 쪽 우체통 |
 | `type` | TEXT | `text`, `quick` (`scan`은 나중에) |
 | `sender_name` | TEXT, NULL | 보낸 사람 이름. `quick`이면 우체통 이름을 넣는다 |
 | `content` | TEXT | 본문 또는 답장 문구 |
 | `image_path` | TEXT, NULL | 손편지 스캔용. 지금은 쓰지 않는다 |
-| `created_at` | DATETIME | 보낸 시각 |
-| `printed_at` | DATETIME, NULL | 인쇄가 끝난 시각 |
-| `read_at` | DATETIME, NULL | 읽은 시각 |
+| `created_at` | TIMESTAMPTZ | 보낸 시각 |
+| `printed_at` | TIMESTAMPTZ, NULL | 인쇄가 끝난 시각 |
+| `read_at` | TIMESTAMPTZ, NULL | 읽은 시각 |
 
 인덱스
 
@@ -53,12 +57,12 @@ devices.pair_id ── devices.id (서로를 가리킴)
 
 | 컬럼 | 타입 | 설명 |
 |---|---|---|
-| `id` | INTEGER, PK | 자동 증가 |
+| `id` | INTEGER, PK | 자동 증가 (identity) |
 | `device_id` | TEXT, FK → devices.id | 알림을 봐야 하는 쪽 (편지를 보낸 우체통) |
 | `letter_id` | INTEGER, FK → letters.id, NULL | 어떤 편지 때문인지. `offline`이면 NULL |
 | `type` | TEXT | `unread`, `offline` |
-| `sent_at` | DATETIME | 알림이 생긴 시각 |
-| `resolved_at` | DATETIME, NULL | 해결된 시각 (편지를 읽음, 다시 연결됨) |
+| `sent_at` | TIMESTAMPTZ | 알림이 생긴 시각 |
+| `resolved_at` | TIMESTAMPTZ, NULL | 해결된 시각 (편지를 읽음, 다시 연결됨) |
 
 ## 알림 규칙
 
