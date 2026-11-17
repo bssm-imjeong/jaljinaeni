@@ -1,0 +1,17 @@
+# /etc/systemd/system/jaljinaeni.service (docs/DEVICE.md 8장)
+[Unit]
+Description=Jaljinaeni mailbox agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/jaljinaeni/device
+Environment=GPIOZERO_PIN_FACTORY=lgpio
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/jaljinaeni/device/.venv/bin/python -m agent
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

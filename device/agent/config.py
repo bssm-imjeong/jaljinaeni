@@ -1,0 +1,53 @@
+""".env 를 읽어 에이전트 설정을 만든다 (docs/DEVICE.md 9장)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+DEVICE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _bool_env(name: str, default: bool = False) -> bool:
+    return os.getenv(name, "1" if default else "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int_env(name: str, default: int) -> int:
+    value = os.getenv(name)
+    if not value:
+        return default
+    # PRINTER_VID=0x0416 처럼 16진수로 적어도 된다.
+    return int(value, 0)
+
+
+@dataclass(frozen=True)
+class Config:
+    device_id: str
+    server_ws_url: str
+    mock_hardware: bool
+    heartbeat_interval: float
+    reconnect_max_delay: float
+    offline_buffer_size: int
+
+    @property
+    def device_ws_url(self) -> str:
+        return f"{self.server_ws_url.rstrip('/')}/{self.device_id}"
+
+
+def load_config() -> Config:
+    load_dotenv(DEVICE_DIR / ".env")
+    device_id = os.getenv("DEVICE_ID", "").strip()
+    server_ws_url = os.getenv("SERVER_WS_URL", "").strip()
+    if not device_id or not server_ws_url:
+        raise RuntimeError("DEVICE_ID and SERVER_WS_URL must be set in device/.env")
+    return Config(
+        device_id=device_id,
+        server_ws_url=server_ws_url,
+        mock_hardware=_bool_env("MOCK_HARDWARE"),
+        heartbeat_interval=_int_env("HEARTBEAT_INTERVAL", 30),
+        reconnect_max_delay=_int_env("RECONNECT_MAX_DELAY", 30),
+        offline_buffer_size=_int_env("OFFLINE_BUFFER_SIZE", 10),
+    )
