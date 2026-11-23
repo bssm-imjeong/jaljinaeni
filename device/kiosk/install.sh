@@ -3,12 +3,14 @@
 # 이 파일 하나만 파이에 복사해서 실행하면 된다. sudo 없이 키오스크 사용자(ubuntu)로:
 #   bash install.sh <DEVICE_ID> [WEB_URL]
 #   예) bash install.sh mailbox-a http://192.168.0.10
+#   화면 방향 기본은 세로(left). 가로: ROTATE=normal bash install.sh mailbox-a  (normal|left|right|inverted)
 # 다시 실행해도 된다 (설정 덮어쓰기).
 set -euo pipefail
 
 DEVICE_ID="${1:-}"
 WEB_URL="${2:-http://localhost:5173}"
 LOCAL_API_URL="${LOCAL_API_URL:-http://localhost:8765}"
+ROTATE="${ROTATE:-left}"
 
 if [ -z "$DEVICE_ID" ]; then
   echo "사용법: bash install.sh <DEVICE_ID> [WEB_URL]" >&2
@@ -25,7 +27,7 @@ mkdir -p "$KIOSK_DIR"
 echo "[1/6] 패키지 설치"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  xserver-xorg xinit openbox unclutter x11-xserver-utils curl fonts-noto-cjk
+  xserver-xorg xinit openbox unclutter x11-xserver-utils xinput curl fonts-noto-cjk
 snap list chromium >/dev/null 2>&1 || sudo snap install chromium
 
 echo "[2/6] $KIOSK_DIR/kiosk.env"
@@ -36,12 +38,14 @@ KIOSK_WEB_URL=$WEB_URL
 # 파이 에이전트 localhost API
 LOCAL_API_URL=$LOCAL_API_URL
 WAIT_LOCAL_API=30
+# 화면 방향: normal(가로 1024x600) | left·right(세로 600x1024) | inverted
+ROTATE=$ROTATE
 ENV
 
 echo "[3/6] $KIOSK_DIR/kiosk.sh"
 cat > "$KIOSK_DIR/kiosk.sh" <<'KIOSK'
 #!/usr/bin/env bash
-# Chromium 키오스크로 우체통 화면(1024x600)을 띄운다. ~/.xinitrc 가 실행한다.
+# Chromium 키오스크로 우체통 화면(1024x600, ROTATE 로 세로 가능)을 띄운다. ~/.xinitrc 가 실행한다.
 set -u
 set -a; . "$HOME/kiosk/kiosk.env"; set +a
 
@@ -53,9 +57,25 @@ xset s off; xset s noblank; xset -dpms
 unclutter -idle 0.5 -root &
 openbox &
 
+# 화면 회전 + 터치 좌표도 같이 돌린다
+case "${ROTATE:-normal}" in
+  left)     MATRIX="0 -1 1 1 0 0 0 0 1" ;;
+  right)    MATRIX="0 1 0 -1 0 1 0 0 1" ;;
+  inverted) MATRIX="-1 0 1 0 -1 1 0 0 1" ;;
+  *)        ROTATE=normal; MATRIX="1 0 0 0 1 0 0 0 1" ;;
+esac
+OUTPUT="$(xrandr | awk '/ connected/{print $1; exit}')"
+[ -n "$OUTPUT" ] && xrandr --output "$OUTPUT" --rotate "$ROTATE"
+xinput list --id-only 2>/dev/null | while read -r id; do
+  xinput list-props "$id" 2>/dev/null | grep -q "Coordinate Transformation Matrix" &&
+    xinput set-prop "$id" "Coordinate Transformation Matrix" $MATRIX 2>/dev/null
+done
+SIZE="$(xrandr | awk '/current/{gsub(",","",$10); print $8","$10; exit}')"
+echo "[kiosk] rotate=$ROTATE output=$OUTPUT size=$SIZE"
+
 # 에이전트가 뜰 때까지 잠깐 기다린다 (안 떠도 화면은 띄운다)
 for _ in $(seq "${WAIT_LOCAL_API:-30}"); do
-  curl -s -o /dev/null "$LOCAL_API_URL" && break
+  curl -s -m 2 -o /dev/null "$LOCAL_API_URL" && break
   sleep 1
 done
 
@@ -64,7 +84,7 @@ while true; do
   /snap/bin/chromium \
     --kiosk "$URL" \
     --incognito \
-    --window-size=1024,600 --window-position=0,0 \
+    --window-size="${SIZE:-1024,600}" --window-position=0,0 \
     --noerrdialogs --disable-infobars --no-first-run \
     --disable-session-crashed-bubble \
     --disable-features=Translate \

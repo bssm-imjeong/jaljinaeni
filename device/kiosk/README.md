@@ -1,6 +1,6 @@
 # 우체통 키오스크 (7인치 1024×600)
 
-라즈베리파이 4 (Ubuntu 24.04 Server)에서 부팅하면 tty1 자동 로그인 → `startx` → Chromium 키오스크로
+라즈베리파이 4 (Ubuntu 24.04 Server)에서 부팅하면 tty1 자동 로그인 → `startx` → Chromium 키오스크(세로 600×1024)로
 `{WEB_URL}/device/{DEVICE_ID}?local=http://localhost:8765` 를 띄운다.
 
 ## 설치 (파이마다 한 번)
@@ -18,12 +18,13 @@ sudo reboot
 
 - `/boot/firmware/cmdline.txt` 에 `video=HDMI-A-1:1024x600@60` 가 있어야 한다.
 - `WEB_URL` 을 생략하면 `http://localhost:5173`.
+- 화면은 기본 **세로(600×1024, `ROTATE=left`)**. 거꾸로 보이면 `ROTATE=right`, 가로는 `ROTATE=normal bash install.sh mailbox-a`. 나중에 바꾸려면 `~/kiosk/kiosk.env` 의 `ROTATE` 수정 후 `sudo systemctl restart getty@tty1`. 터치 좌표도 같이 돌아간다.
 
 ## 설치되는 것
 
 | 위치 | 내용 |
 |---|---|
-| `~/kiosk/kiosk.env` | `DEVICE_ID`, `KIOSK_WEB_URL`, `LOCAL_API_URL` (나중에 여기만 고치면 됨) |
+| `~/kiosk/kiosk.env` | `DEVICE_ID`, `KIOSK_WEB_URL`, `LOCAL_API_URL`, `ROTATE` (나중에 여기만 고치면 됨) |
 | `~/kiosk/kiosk.sh` | 화면 꺼짐 방지, 커서 숨김, Chromium `--kiosk` (죽으면 재시작) |
 | `~/.xinitrc` | `kiosk.sh` 실행 |
 | `~/.bash_profile` | tty1 에서만 `startx` |
