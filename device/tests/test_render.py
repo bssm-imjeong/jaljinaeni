@@ -1,0 +1,48 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from agent.render import (
+    PAPER_WIDTH,
+    PrintableLetter,
+    clean_text,
+    format_letter_date,
+    format_quick_reply_time,
+    load_font,
+    render_letter,
+    wrap_by_character,
+)
+
+
+def test_clean_text_turns_heart_emoji_into_symbol_and_drops_others():
+    assert clean_text("사랑해요 ❤️😀👍🏻") == "사랑해요 ♥"
+
+
+def test_dates_are_shown_in_korean_time():
+    utc_evening = datetime(2026, 11, 17, 16, 0, tzinfo=timezone.utc)  # 한국 시간 18일 01시
+    assert format_letter_date(utc_evening) == "2026년 11월 18일 수요일"
+    assert format_quick_reply_time(datetime(2026, 11, 18, 6, 30, tzinfo=timezone.utc)) == "11월 18일 오후 3시 30분"
+
+
+def test_wrap_by_character_keeps_lines_inside_width_and_newlines():
+    font = load_font("body", 36)
+    lines = wrap_by_character("가" * 30 + "\n둘째 줄", font, 352)
+    assert all(font.getlength(line) <= 352 for line in lines)
+    assert "".join(lines[:-1]) == "가" * 30
+    assert lines[-1] == "둘째 줄"
+
+
+@pytest.mark.parametrize("letter_type", ["text", "quick"])
+def test_render_letter_returns_1bit_image_with_paper_width(letter_type):
+    letter = PrintableLetter.from_event_data(
+        {"type": letter_type, "sender_name": "도윤", "content": "잘 지내세요?", "created_at": "2026-11-18T09:30:00Z"}
+    )
+    image = render_letter(letter)
+    assert image.mode == "1"
+    assert image.width == PAPER_WIDTH
+
+
+def test_long_letter_grows_taller_instead_of_shrinking_text():
+    short = PrintableLetter("text", "도윤", "짧은 편지", datetime.now(timezone.utc))
+    long = PrintableLetter("text", "도윤", "긴 편지 " * 60, datetime.now(timezone.utc))
+    assert render_letter(long).height > render_letter(short).height
