@@ -1,0 +1,25 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    APP_NAME: str = "잘지내니"
+    APP_ENV: str = "development"
+    DEBUG: bool = False
+
+    # docs/DB.md: 외부 서버의 PostgreSQL. 예) postgresql+psycopg://user:pw@host:5432/jaljinaeni
+    # 접속 정보가 코드에 남지 않게 기본값을 두지 않는다. 없으면 시작할 때 바로 에러가 난다.
+    DATABASE_URL: str
+
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # 마지막 heartbeat가 이 시간 안이면 online (docs/API.md)
+    DEVICE_ONLINE_SECONDS: int = 90
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+
+settings = Settings()

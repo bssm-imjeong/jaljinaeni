@@ -1,0 +1,92 @@
+"""우체통 WebSocket (docs/API.md WebSocket)
+
+메시지는 양쪽 모두 {"event": "이름", "data": {...}} 형식이다.
+"""
+
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+
+from app.core.database import SessionLocal
+from app.devices import service as device_service
+from app.devices.connection_manager import connection_manager
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+EventHandler = Callable[[str, dict[str, Any]], Awaitable[None]]
+
+
+async def handle_hello(device_id: str, data: dict[str, Any]) -> None:
+    logger.info(
+        "device %s hello (version=%s, printer_ok=%s)",
+        device_id,
+        data.get("version"),
+        data.get("printer_ok"),
+    )
+    _touch_last_seen(device_id)
+
+
+async def handle_heartbeat(device_id: str, data: dict[str, Any]) -> None:
+    _touch_last_seen(device_id)
+
+
+def _touch_last_seen(device_id: str) -> None:
+    with SessionLocal() as db:
+        device_service.touch_last_seen(db, device_id)
+
+
+EVENT_HANDLERS: dict[str, EventHandler] = {
+    "hello": handle_hello,
+    "heartbeat": handle_heartbeat,
+}
+
+
+def _device_exists(device_id: str) -> bool:
+    with SessionLocal() as db:
+        return device_service.get_device(db, device_id) is not None
+
+
+@router.websocket("/ws/device/{device_id}")
+async def device_websocket(websocket: WebSocket, device_id: str) -> None:
+    if not _device_exists(device_id):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="unknown device")
+        return
+
+    await websocket.accept()
+    await connection_manager.register(device_id, websocket)
+    logger.info("device %s connected", device_id)
+
+    try:
+        while True:
+            message = await websocket.receive_json()
+            await _dispatch(device_id, message)
+    except WebSocketDisconnect:
+        logger.info("device %s disconnected", device_id)
+    finally:
+        connection_manager.unregister(device_id, websocket)
+
+
+async def _dispatch(device_id: str, message: Any) -> None:
+    if not isinstance(message, dict) or not isinstance(message.get("event"), str):
+        logger.warning("device %s sent malformed message", device_id)
+        return
+
+    event = message["event"]
+    data = message.get("data") or {}
+    handler = EVENT_HANDLERS.get(event)
+    if handler is None:
+        logger.warning("device %s sent unknown event %s", device_id, event)
+        return
+    if not isinstance(data, dict):
+        logger.warning("device %s sent %s with non-object data", device_id, event)
+        return
+
+    try:
+        await handler(device_id, data)
+    except Exception:
+        # 이벤트 하나가 실패해도 연결은 유지한다. 우체통은 다음 hello 때 다시 받는다.
+        logger.exception("failed to handle %s from device %s", event, device_id)
