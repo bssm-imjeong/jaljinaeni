@@ -101,6 +101,46 @@ flowchart TB
 
 ---
 
+## 서버 배포 (Docker)
+
+루트 `compose.yaml`이 `web`(nginx, 80 포트)과 `api`(FastAPI, 컨테이너 안 8000)를 같이 띄운다.
+API는 nginx를 거쳐서만 열린다. DB는 외부 PostgreSQL이라 compose에 DB 컨테이너가 없다 (`docs/DB.md`).
+
+### 1. `server/.env` 준비 (처음 한 번)
+
+```bash
+cp server/.env.example server/.env
+```
+
+| 키 | 설명 |
+|---|---|
+| `DATABASE_URL` | **필수.** `postgresql+psycopg://USER:PASSWORD@HOST:5432/DB_NAME`. 컨테이너 안에서 접속되는 주소여야 한다 |
+| `APP_ENV` | 운영은 `production` |
+| `DEBUG` | 운영은 `false` |
+| `CORS_ORIGINS` | 웹 주소 (쉼표로 여러 개) |
+| `DEVICE_ONLINE_SECONDS` | 마지막 heartbeat가 이 시간(초) 안이면 online. 기본 90 |
+
+`server/.env`는 Git에 올리지 않는다.
+
+### 2. 배포 / 업데이트
+
+```bash
+git pull origin main && docker compose up -d --build
+```
+
+### 3. 확인
+
+```bash
+curl localhost/health          # nginx → api, {"status":"healthy", ...}
+docker compose ps
+docker compose logs -f api
+```
+
+`api`가 `Restarting`이면 `docker compose logs api`를 본다. 대부분 `DATABASE_URL`의 DB 주소에 접속하지 못한 경우다.
+종료는 `docker compose down`.
+
+---
+
 ## 4. 기술 스택
 
 ### Frontend
