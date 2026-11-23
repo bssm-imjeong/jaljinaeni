@@ -202,12 +202,13 @@ DEVICE_ID=mailbox-a
 SERVER_WS_URL=wss://서버주소/ws/device
 PRINTER_VID=0x0000
 PRINTER_PID=0x0000
+PRINTER_DEVICE_FILE=           # USB로 안 열리면 /dev/usb/lp0
 FLAG_UP_ANGLE=90
 FLAG_DOWN_ANGLE=0
 MOCK_HARDWARE=0
 ```
 
-`MOCK_HARDWARE=1`이면 GPIO와 프린터 대신 로그만 찍는다. 부품이 오기 전이나 노트북에서 서버 연동을 테스트할 때 쓴다.
+`MOCK_HARDWARE=1`이면 GPIO와 프린터 대신 로그만 찍는다. 인쇄할 이미지는 `device/out/`에 PNG로 저장된다. 부품이 오기 전이나 노트북에서 서버 연동을 테스트할 때 쓴다.
 
 ## 10. 전원
 

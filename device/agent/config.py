@@ -31,6 +31,9 @@ class Config:
     heartbeat_interval: float
     reconnect_max_delay: float
     offline_buffer_size: int
+    printer_vendor_id: int
+    printer_product_id: int
+    printer_device_file: str | None
 
     @property
     def device_ws_url(self) -> str:
@@ -50,4 +53,7 @@ def load_config() -> Config:
         heartbeat_interval=_int_env("HEARTBEAT_INTERVAL", 30),
         reconnect_max_delay=_int_env("RECONNECT_MAX_DELAY", 30),
         offline_buffer_size=_int_env("OFFLINE_BUFFER_SIZE", 10),
+        printer_vendor_id=_int_env("PRINTER_VID", 0),
+        printer_product_id=_int_env("PRINTER_PID", 0),
+        printer_device_file=os.getenv("PRINTER_DEVICE_FILE", "").strip() or None,
     )

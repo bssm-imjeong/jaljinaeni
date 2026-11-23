@@ -1,3 +1,4 @@
 pillow==13.0.0
 websockets==17.4
 python-dotenv==1.2.4
+python-escpos[usb]==3.1
