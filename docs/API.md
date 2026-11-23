@@ -21,7 +21,7 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | POST | `/api/devices/{device_id}/letters` | 편지 보내기 |
-| GET | `/api/letters?device_id=` | 편지함 |
+| GET | `/api/devices/{device_id}/letters` | 편지함 |
 | GET | `/api/letters/{id}` | 편지 하나와 상태 |
 | POST | `/api/letters/{id}/read` | 읽음 처리 (테스트, 예비용) |
 | GET | `/api/devices/{device_id}` | 우체통 상태와 안부 알림 |
@@ -72,32 +72,42 @@ Response `201`: Letter 객체 (`status`는 `sent`)
 
 받는 우체통이 연결돼 있으면 응답 뒤에 바로 `new_letter`를 보낸다. 연결이 없어도 201을 돌려주고, 나중에 연결되면 보낸다.
 
-### GET /api/letters?device_id=mailbox-a
+### GET /api/devices/{device_id}/letters
 
 그 우체통이 보내거나 받은 편지를 최신순으로 돌려준다.
 
 | 쿼리 | 기본값 | 설명 |
 |---|---|---|
-| `device_id` | (필수) | 우체통 ID |
-| `limit` | 50 | 최대 100 |
-| `before` | 없음 | 이 편지 ID보다 오래된 것만 |
+| `limit` | 50 | 1~100 |
+| `before` | 없음 | 이 편지 ID보다 오래된 것만. "더 보기"에 쓴다 |
 
 Response `200`
 
 ```json
 {
   "letters": [
-    { "id": 13, "direction": "sent", "type": "quick", "content": "사랑해", "...": "..." },
-    { "id": 12, "direction": "received", "type": "text", "...": "..." }
+    { "id": 13, "direction": "sent", "type": "text", "content": "응 잘 지낸다", "status": "sent", "...": "..." },
+    { "id": 12, "direction": "received", "type": "text", "content": "할머니 잘 지내세요?", "status": "read", "...": "..." }
   ]
 }
 ```
 
-각 항목은 Letter 객체에 `direction`(`sent` / `received`)이 붙는다. 조회한 `device_id` 기준이다.
+- 각 항목은 Letter 객체에 `direction`(`sent` / `received`)이 붙는다. 조회한 `device_id` 기준이다.
+- 주고받은 편지가 없으면 빈 목록을 돌려준다.
+- 다음 묶음은 받은 목록의 마지막 `id`를 `before`에 넣어 요청한다.
 
-### GET /api/letters/{id}
+| 코드 | 경우 |
+|---|---|
+| 404 | `device_id` 우체통이 없음 |
+| 422 | `limit`, `before` 값이 범위를 벗어남 |
 
-Response `200`: Letter 객체. 웹의 편지 상태 화면이 5초마다 호출한다.
+### GET /api/letters/{letter_id}
+
+Response `200`: Letter 객체 (편지 보내기 응답과 같은 모양). 웹의 편지 상태 화면이 5초마다 호출한다.
+
+| 코드 | 경우 |
+|---|---|
+| 404 | 편지가 없음 |
 
 ### POST /api/letters/{id}/read
 

@@ -34,3 +34,15 @@ class LetterResponse(BaseModel):
     created_at: datetime
     printed_at: datetime | None
     read_at: datetime | None
+
+
+class LetterListItem(LetterResponse):
+    """편지함의 편지 한 통. 조회한 우체통 기준으로 보낸 편지인지 받은 편지인지 붙는다."""
+
+    direction: Literal["sent", "received"]
+
+
+class LetterListResponse(BaseModel):
+    """편지함 조회 응답 (GET /api/devices/{device_id}/letters)"""
+
+    letters: list[LetterListItem]
