@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- 터치스크린 테스트: bash ~/kiosk/kiosk.sh 대신 startx ~/kiosk.sh file:///home/ubuntu/touch-test.html -- :0 vt1 -->
+<meta charset="utf-8">
+<title>잘지내니 터치 테스트</title>
+<style>
+html,body{margin:0;height:100%;background:#FFF7EE;color:#4A3228;font-family:sans-serif;overflow:hidden;touch-action:none;user-select:none}
+#info{position:fixed;top:12px;left:16px;font-size:32px}
+.btn{position:fixed;bottom:24px;width:300px;height:140px;border:0;border-radius:24px;font-size:48px;color:#fff}
+#a{left:40px;background:#E2574C}
+#b{right:40px;background:#F4A3B4;color:#4A3228}
+.dot{position:fixed;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;background:#E2574C;opacity:.6;pointer-events:none}
+</style>
+<div id="info">화면을 눌러 보세요</div>
+<button class="btn" id="a">답장</button>
+<button class="btn" id="b">읽음</button>
+<script>
+const info = document.getElementById('info');
+addEventListener('pointerdown', e => {
+  const d = document.createElement('div');
+  d.className = 'dot';
+  d.style.left = e.clientX + 'px';
+  d.style.top = e.clientY + 'px';
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 1500);
+  info.textContent = `x=${Math.round(e.clientX)} y=${Math.round(e.clientY)} / 화면 ${innerWidth}x${innerHeight}`;
+});
+addEventListener('touchstart', e => { info.textContent += ` / 손가락 ${e.touches.length}개`; });
+for (const b of document.querySelectorAll('.btn')) {
+  b.onclick = () => { b.style.filter = b.style.filter ? '' : 'brightness(.6)'; };
+}
+</script>
