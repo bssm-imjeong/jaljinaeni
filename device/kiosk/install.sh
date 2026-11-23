@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# 잘지내니 우체통 키오스크 한 번에 설치 (Raspberry Pi 4 + Ubuntu 24.04 Server)
+# 이 파일 하나만 파이에 복사해서 실행하면 된다. sudo 없이 키오스크 사용자(ubuntu)로:
+#   bash install.sh <DEVICE_ID> [WEB_URL]
+#   예) bash install.sh mailbox-a http://192.168.0.10
+# 다시 실행해도 된다 (설정 덮어쓰기).
+set -euo pipefail
+
+DEVICE_ID="${1:-}"
+WEB_URL="${2:-http://localhost:5173}"
+LOCAL_API_URL="${LOCAL_API_URL:-http://localhost:8765}"
+
+if [ -z "$DEVICE_ID" ]; then
+  echo "사용법: bash install.sh <DEVICE_ID> [WEB_URL]" >&2
+  exit 1
+fi
+if [ "$(id -u)" = "0" ]; then
+  echo "root 말고 키오스크 사용자로 실행하세요 (sudo 없이)" >&2
+  exit 1
+fi
+
+KIOSK_DIR="$HOME/kiosk"
+mkdir -p "$KIOSK_DIR"
+
+echo "[1/6] 패키지 설치"
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  xserver-xorg xinit openbox unclutter x11-xserver-utils curl fonts-noto-cjk
+snap list chromium >/dev/null 2>&1 || sudo snap install chromium
+
+echo "[2/6] $KIOSK_DIR/kiosk.env"
+cat > "$KIOSK_DIR/kiosk.env" <<ENV
+DEVICE_ID=$DEVICE_ID
+# React 웹 주소 (끝에 / 없이). 화면 = {KIOSK_WEB_URL}/device/{DEVICE_ID}
+KIOSK_WEB_URL=$WEB_URL
+# 파이 에이전트 localhost API
+LOCAL_API_URL=$LOCAL_API_URL
+WAIT_LOCAL_API=30
+ENV
+
+echo "[3/6] $KIOSK_DIR/kiosk.sh"
+cat > "$KIOSK_DIR/kiosk.sh" <<'KIOSK'
+#!/usr/bin/env bash
+# Chromium 키오스크로 우체통 화면(1024x600)을 띄운다. ~/.xinitrc 가 실행한다.
+set -u
+set -a; . "$HOME/kiosk/kiosk.env"; set +a
+
+URL="${KIOSK_WEB_URL%/}/device/${DEVICE_ID}?local=${LOCAL_API_URL}"
+echo "[kiosk] $URL"
+
+# 화면 꺼짐·화면보호기 끄기, 커서 숨기기
+xset s off; xset s noblank; xset -dpms
+unclutter -idle 0.5 -root &
+openbox &
+
+# 에이전트가 뜰 때까지 잠깐 기다린다 (안 떠도 화면은 띄운다)
+for _ in $(seq "${WAIT_LOCAL_API:-30}"); do
+  curl -s -o /dev/null "$LOCAL_API_URL" && break
+  sleep 1
+done
+
+# Chromium 이 죽으면 3초 뒤 다시 띄운다
+while true; do
+  /snap/bin/chromium \
+    --kiosk "$URL" \
+    --incognito \
+    --window-size=1024,600 --window-position=0,0 \
+    --noerrdialogs --disable-infobars --no-first-run \
+    --disable-session-crashed-bubble \
+    --disable-features=Translate \
+    --disable-pinch --overscroll-history-navigation=0 \
+    --check-for-update-interval=31536000 \
+    --touch-events=enabled
+  echo "[kiosk] chromium 종료, 3초 후 재시작" >&2
+  sleep 3
+done
+KIOSK
+chmod +x "$KIOSK_DIR/kiosk.sh"
+
+echo "[4/6] ~/.xinitrc"
+cat > "$HOME/.xinitrc" <<XINIT
+#!/bin/sh
+exec "$KIOSK_DIR/kiosk.sh" >"\$HOME/.kiosk.log" 2>&1
+XINIT
+chmod +x "$HOME/.xinitrc"
+
+echo "[5/6] tty1 자동 로그인 + startx"
+sudo mkdir -p /etc/systemd/system/getty@tty1.service.d
+sudo tee /etc/systemd/system/getty@tty1.service.d/autologin.conf >/dev/null <<AUTO
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin $USER --noclear %I \$TERM
+AUTO
+sudo systemctl daemon-reload
+
+MARK="# jaljinaeni kiosk"
+if ! grep -q "$MARK" "$HOME/.bash_profile" 2>/dev/null; then
+  [ -f "$HOME/.bash_profile" ] || echo '[ -f ~/.profile ] && . ~/.profile' > "$HOME/.bash_profile"
+  cat >> "$HOME/.bash_profile" <<'PROFILE'
+# jaljinaeni kiosk: tty1 에서만 X 를 띄운다 (SSH 는 영향 없음)
+if [ -z "${DISPLAY:-}" ] && [ "$(tty)" = "/dev/tty1" ]; then
+  exec startx -- -nocursor >/dev/null 2>&1
+fi
+PROFILE
+fi
+
+echo "[6/6] X 실행 권한"
+printf "allowed_users=anybody\nneeds_root_rights=yes\n" | sudo tee /etc/X11/Xwrapper.config >/dev/null
+# GPU(/dev/dri) 접근 권한
+sudo usermod -aG video,render "$USER"
+
+echo
+echo "완료: $DEVICE_ID → ${WEB_URL%/}/device/$DEVICE_ID"
+echo "설정 변경은 $KIOSK_DIR/kiosk.env, 적용은 sudo reboot"
