@@ -1,0 +1,74 @@
+"""편지를 우체통으로 보내고(new_letter), 인쇄 완료(printed)를 기록한다.
+
+- 편지가 저장되면 `deliver_letter`로 바로 보낸다. 연결이 없으면 그냥 두고,
+- 우체통이 다시 붙어 `hello`를 보내면 `resend_unprinted_letters`로 안 인쇄된 편지를 오래된 순서로 다시 보낸다.
+- 우체통은 인쇄가 끝나면 `printed`를 보내고, 그때 `printed_at`을 채운다.
+  `printed_at`이 비어 있는 동안은 재연결 때마다 다시 보내진다.
+"""
+
+import logging
+from datetime import timezone
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.database import utc_now
+from app.devices.connection_manager import connection_manager
+from app.letters.model import Letter
+
+logger = logging.getLogger(__name__)
+
+
+def to_new_letter_data(letter: Letter) -> dict[str, Any]:
+    """new_letter 이벤트 data (docs/API.md)"""
+    return {
+        "id": letter.id,
+        "type": letter.type,
+        "sender_name": letter.sender_name,
+        "content": letter.content,
+        "created_at": letter.created_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+
+
+async def deliver_letter(letter: Letter) -> bool:
+    """받는 우체통이 연결돼 있으면 new_letter를 보낸다. 보냈으면 True."""
+    sent = await connection_manager.send_event(letter.to_device, "new_letter", to_new_letter_data(letter))
+    # 편지 본문은 로그에 남기지 않는다 (docs/SPEC.md 8장).
+    if sent:
+        logger.info("sent letter %s to device %s", letter.id, letter.to_device)
+    else:
+        logger.info("device %s offline; letter %s waits for reconnect", letter.to_device, letter.id)
+    return sent
+
+
+def find_unprinted_letters(db: Session, device_id: str) -> list[Letter]:
+    statement = (
+        select(Letter)
+        .where(Letter.to_device == device_id, Letter.printed_at.is_(None))
+        .order_by(Letter.created_at, Letter.id)
+    )
+    return list(db.scalars(statement))
+
+
+async def resend_unprinted_letters(db: Session, device_id: str) -> int:
+    """안 인쇄된 편지를 오래된 순서로 보낸다. 보낸 개수를 돌려준다."""
+    sent_count = 0
+    for letter in find_unprinted_letters(db, device_id):
+        if not await deliver_letter(letter):
+            break  # 보내다 연결이 끊기면 나머지는 다음 hello 때 보낸다.
+        sent_count += 1
+    return sent_count
+
+
+def mark_printed(db: Session, device_id: str, letter_id: int) -> bool:
+    """이 우체통이 받은 편지면 printed_at을 채운다. 이미 채워져 있으면 그대로 둔다."""
+    letter = db.get(Letter, letter_id)
+    if letter is None or letter.to_device != device_id:
+        logger.warning("device %s reported printed for unknown letter %s", device_id, letter_id)
+        return False
+    if letter.printed_at is None:
+        letter.printed_at = utc_now()
+        db.commit()
+        logger.info("letter %s printed on device %s", letter_id, device_id)
+    return True

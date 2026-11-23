@@ -12,6 +12,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from app.core.database import SessionLocal
 from app.devices import service as device_service
 from app.devices.connection_manager import connection_manager
+from app.letters import delivery
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,10 @@ async def handle_hello(device_id: str, data: dict[str, Any]) -> None:
         data.get("printer_ok"),
     )
     _touch_last_seen(device_id)
+    with SessionLocal() as db:
+        resent = await delivery.resend_unprinted_letters(db, device_id)
+    if resent:
+        logger.info("resent %d unprinted letters to device %s", resent, device_id)
 
 
 async def handle_heartbeat(device_id: str, data: dict[str, Any]) -> None:
@@ -39,9 +44,19 @@ def _touch_last_seen(device_id: str) -> None:
         device_service.touch_last_seen(db, device_id)
 
 
+async def handle_printed(device_id: str, data: dict[str, Any]) -> None:
+    letter_id = data.get("letter_id")
+    if not isinstance(letter_id, int) or isinstance(letter_id, bool):
+        logger.warning("device %s sent printed without valid letter_id", device_id)
+        return
+    with SessionLocal() as db:
+        delivery.mark_printed(db, device_id, letter_id)
+
+
 EVENT_HANDLERS: dict[str, EventHandler] = {
     "hello": handle_hello,
     "heartbeat": handle_heartbeat,
+    "printed": handle_printed,
 }
 
 
