@@ -11,15 +11,16 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
 
 | 코드 | 뜻 |
 |---|---|
-| 400 | 요청 값이 잘못됨 (빈 내용, 짝 없음 등) |
+| 400 | 요청 값이 잘못됨 |
+| 409 | 짝 우체통이 연결되지 않음 |
 | 404 | 편지나 우체통이 없음 |
-| 422 | 형식 오류 (FastAPI 기본 검증) |
+| 422 | 형식 오류, 빈 값·길이 초과 (FastAPI 기본 검증) |
 
 ## REST
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| POST | `/api/letters` | 편지 보내기 |
+| POST | `/api/devices/{device_id}/letters` | 편지 보내기 |
 | GET | `/api/letters?device_id=` | 편지함 |
 | GET | `/api/letters/{id}` | 편지 하나와 상태 |
 | POST | `/api/letters/{id}/read` | 읽음 처리 (테스트, 예비용) |
@@ -45,25 +46,31 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
 - `type`: `text`(웹에서 쓴 편지), `quick`(버튼 답장)
 - `status`: `sent`, `printed`, `read` (DB 컬럼이 아니라 시각으로 계산한 값)
 
-### POST /api/letters
+### POST /api/devices/{device_id}/letters
+
+`device_id` 우체통(QR에 들어 있는 보내는 쪽 우체통, 예: `mailbox-b`)에서 짝 우체통(`devices.pair_id`)으로 편지를 보낸다.
 
 Request
 
 ```json
 {
-  "from_device": "mailbox-b",
   "sender_name": "도윤",
   "content": "할머니 잘 지내세요? 주말에 갈게요."
 }
 ```
 
-- `from_device`: QR에 들어 있던 우체통 ID. 받는 쪽은 짝으로 정해진다.
-- `sender_name`: 1~10자
-- `content`: 1~500자
+- `sender_name`: 1~20자 (앞뒤 공백 제거 후)
+- `content`: 1~200자 (앞뒤 공백 제거 후)
 
-Response `201`: Letter 객체
+Response `201`: Letter 객체 (`status`는 `sent`)
 
-받는 우체통이 연결돼 있으면 바로 `new_letter`를 보낸다. 연결이 없어도 201을 돌려주고, 나중에 연결되면 보낸다.
+| 코드 | 경우 |
+|---|---|
+| 404 | `device_id` 우체통이 없음 |
+| 409 | 짝 우체통이 연결되지 않음 |
+| 422 | 이름이나 내용이 비었거나 너무 김 |
+
+받는 우체통이 연결돼 있으면 응답 뒤에 바로 `new_letter`를 보낸다. 연결이 없어도 201을 돌려주고, 나중에 연결되면 보낸다.
 
 ### GET /api/letters?device_id=mailbox-a
 
