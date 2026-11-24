@@ -119,7 +119,7 @@ Response `200`: Letter 객체
 
 ### GET /api/devices/{device_id}
 
-Response `200`
+Response `200` (없는 우체통이면 `404`)
 
 ```json
 {
@@ -148,7 +148,9 @@ Response `200`
 
 - `online`: 마지막 heartbeat가 90초 이내면 true
 - `last_activity_at`: 짝 우체통에서 마지막으로 읽음이나 버튼 답장이 있었던 시각
+- `pair`: 짝이 없으면 `null`
 - `alerts`: 이 우체통 쪽 가족이 봐야 할 알림. `type`은 `unread`(편지를 안 읽음), `offline`(짝 우체통 연결 끊김)
+  - 안부 알림(F6)은 아직 만들지 않아서 지금은 항상 빈 목록 `[]`이다.
 
 ## WebSocket
 
