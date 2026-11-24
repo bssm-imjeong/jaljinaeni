@@ -1,3 +1,4 @@
+// 우체통 화면(MailboxPage)용 한국 시간 표시. 가족 웹의 lib/koreanTime.ts(편지함)와 합칠 수 있다.
 const TIME_ZONE = 'Asia/Seoul';
 
 const dayKeyFormat = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });

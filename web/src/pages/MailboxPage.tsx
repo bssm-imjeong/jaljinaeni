@@ -13,7 +13,7 @@ import { MailboxIcon } from '../components/MailboxIcon';
 import { useDevice } from '../hooks/useDevice';
 import { useLocalStatus, useMailboxPress, type MailboxPress } from '../hooks/useLocalDevice';
 import { callName, ownerOfMailbox, withSubject } from '../lib/koreanText';
-import { clockFormat, dateWithWeekdayFormat, relativeDateTime, relativeDay } from '../lib/koreanTime';
+import { clockFormat, dateWithWeekdayFormat, relativeDateTime, relativeDay } from '../lib/mailboxTime';
 
 /**
  * /device/:deviceId 우체통 화면 (라즈베리파이 7인치 세로 600×1024 키오스크)
