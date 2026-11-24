@@ -42,7 +42,6 @@ export interface Device {
 }
 
 export interface CreateLetterRequest {
-  from_device: string;
   sender_name: string;
   content: string;
 }

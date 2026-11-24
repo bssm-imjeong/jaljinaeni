@@ -25,39 +25,48 @@
 
 ## 2. 색
 
-토큰 이름은 피그마 변수와 맞춘다. 아래 hex는 임시값이라 피그마 변수 값으로 바꿔야 한다.
+토큰 이름은 `web/src/styles/tokens.css`와 같다. hex는 피그마 "03 브랜드 컬러" 페이지 값이다.
 
-| 토큰 | 임시 hex | 쓰는 곳 |
-|---|---|---|
-| `--color-cream` | `#FFF8EE` | 전체 배경 (편지지) |
-| `--color-paper` | `#FFFFFF` | 카드, 입력창 |
-| `--color-letter-pink` | `#FF8FA3` | 메인 색. 주요 버튼, 강조 |
-| `--color-pink-soft` | `#FFE3E8` | 연한 배경, 선택된 상태 |
-| `--color-postbox-red` | `#E5484D` | 포인트. 깃발, 알림, 에러 |
-| `--color-cocoa` | `#4A342A` | 본문 글자 |
-| `--color-cocoa-soft` | `#8C7468` | 보조 글자, 시각 표시 |
-| `--color-thanks` | `#FFD666` | "고마워" (노랑) |
-| `--color-love` | `#FF8FA3` | "사랑해" (핑크) |
-| `--color-miss` | `#9CD3F5` | "보고싶어" (하늘) |
+| 토큰 | 피그마 이름 | hex | 쓰는 곳 |
+|---|---|---|---|
+| `--color-cream` | Cream Paper | `#FFF7EE` | 전체 배경 (편지지 느낌) |
+| `--color-paper` | - | `#FFFFFF` | 카드, 입력창 |
+| `--color-letter-pink` | Letter Pink | `#F4A3B4` | 메인 색. 심볼, 강조 |
+| `--color-pink-soft` | Soft Pink | `#FBD9E0` | 보조 배경, 카드, 하이라이트 |
+| `--color-postbox-red` | Postbox Red | `#E2574C` | 포인트. 주요 버튼, 깃발, 새 편지 표시, 에러 |
+| `--color-cocoa` | Cocoa | `#4A3228` | 텍스트, 제목, 본문 |
+| `--color-cocoa-soft` | Latte | `#8C7064` | 보조 텍스트, 설명, 캡션 |
+| `--color-kraft` | Kraft | `#EFDCC6` | 보조 배경, 구분선, 봉투 |
+| `--color-sage` | Sage | `#9CC5A1` | 상태. 읽음, 연결됨 |
+| `--color-thanks` | Butter | `#FFD873` | "고마워" (노랑), 안부 알림 |
+| `--color-love` | Letter Pink | `#F4A3B4` | "사랑해" (핑크) |
+| `--color-miss` | Sky | `#A9CFEF` | "보고싶어" (하늘), 인쇄 중 |
+
+화면에서만 쓰는 파생 색: `--color-paper-line` `#F3E6DC`(편지지 줄), `--color-field` `#F6ECE0`(입력창 바탕).
 
 쓰는 비율은 크림 60, 흰색과 연분홍 30, 핑크와 레드 10 정도다. 빨강은 꼭 필요한 곳에만 쓴다.
 
 ## 3. 서체
 
-| 용도 | 서체 | 비고 |
+피그마 "04 브랜드 서체" 기준이다.
+
+| 용도 | 서체 | 쓰는 곳 |
 |---|---|---|
-| 제목, 로고, 버튼 | Jua | 구글 폰트 |
-| 본문 | Gothic A1 | 구글 폰트. Pretendard로 바꿀지는 나중에 결정 |
+| Display | Jua | 로고, 큰 제목 |
+| Body | Gothic A1 (400, 700) | 본문, 버튼, UI 전반 |
+| Point | Gothic A1 ExtraBold (800) | 숫자, 강조 제목, 버튼 텍스트 |
 | 인쇄물 | Jua (제목), Gothic A1 Bold (본문) | TTF 파일을 `device/assets/fonts/`에 넣는다 |
 
-웹 크기 (모바일 기준)
+타입 스케일
 
-| 이름 | 크기 / 줄 높이 | 쓰는 곳 |
+| 이름 | 크기 | 쓰는 곳 |
 |---|---|---|
-| title | 28px / 1.3 | 페이지 제목 |
-| heading | 20px / 1.4 | 카드 제목 |
-| body | 16px / 1.6 | 본문, 입력 |
-| caption | 13px / 1.4 | 시각, 보조 설명 |
+| Display L | 60px | 로고, 표지 |
+| Heading H2 | 44px | 큰 화면 제목 (우체통 화면) |
+| Heading H3 | 24px | 카드 제목, 우체통 이름 |
+| Accent L | 30px | 빠른 답장 문구 |
+| Body L | 20px | 어르신 화면과 출력물 (20 이상) |
+| Body M | 16px | 가족용 웹 본문 |
 
 ## 4. 웹 화면
 
@@ -66,7 +75,7 @@
 | 경로 | 화면 | 들어가는 것 |
 |---|---|---|
 | `/write/:deviceId` | 편지 쓰기 | 받는 우체통 이름, 보내는 사람 입력, 본문 입력(글자 수), 보내기 버튼 |
-| `/letters/:id` | 편지 상태 | 보낸 편지 내용, 상태 3단계(보냈어요 → 도착했어요 → 읽었어요), 편지함으로 가기 |
+| `/letters/:id` | 편지 상태 | 우체통 그림, 상태 3단계(보냄 → 인쇄 중/인쇄됨 → 읽음), 한 통 더 쓰기 |
 | `/inbox/:deviceId` | 편지함 | 주고받은 편지 타임라인, 편지 쓰기 버튼 |
 | `/status/:deviceId` | 상태 | 짝 우체통 연결 여부, 마지막 활동 시각, 안부 알림 |
 

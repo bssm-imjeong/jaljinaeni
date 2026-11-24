@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { MailQuestion } from 'lucide-react';
 
 import { MessageScreen } from './components/MessageScreen';
+import { LetterStatusPage } from './pages/LetterStatusPage';
 import { WritePage } from './pages/WritePage';
 
 const queryClient = new QueryClient();
@@ -13,6 +14,7 @@ function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/write/:deviceId" element={<WritePage />} />
+          <Route path="/letters/:letterId" element={<LetterStatusPage />} />
           <Route
             path="*"
             element={

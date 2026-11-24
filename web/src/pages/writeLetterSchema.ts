@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-// docs/API.md POST /api/letters 의 제한과 같게 둔다.
-export const SENDER_NAME_MAX_LENGTH = 10;
-export const CONTENT_MAX_LENGTH = 500;
+// docs/API.md POST /api/devices/{device_id}/letters 의 제한과 같게 둔다.
+export const SENDER_NAME_MAX_LENGTH = 20;
+export const CONTENT_MAX_LENGTH = 200;
 
 export const writeLetterSchema = z.object({
   sender_name: z

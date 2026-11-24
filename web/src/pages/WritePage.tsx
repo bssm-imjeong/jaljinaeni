@@ -4,6 +4,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { getErrorStatus } from '../api/client';
+import { BrandHeader } from '../components/BrandHeader';
 import { Button } from '../components/Button';
 import { MessageScreen } from '../components/MessageScreen';
 import { PageLayout } from '../components/PageLayout';
@@ -61,15 +62,22 @@ export function WritePage() {
     );
   }
 
-  return <LetterForm deviceId={deviceId} recipientName={recipientName} />;
+  return (
+    <LetterForm
+      deviceId={deviceId}
+      recipientName={recipientName}
+      isRecipientOnline={deviceQuery.data.pair?.online ?? false}
+    />
+  );
 }
 
 interface LetterFormProps {
   deviceId: string;
   recipientName: string;
+  isRecipientOnline: boolean;
 }
 
-function LetterForm({ deviceId, recipientName }: LetterFormProps) {
+function LetterForm({ deviceId, recipientName, isRecipientOnline }: LetterFormProps) {
   const navigate = useNavigate();
   const createLetterMutation = useCreateLetter();
   const {
@@ -87,7 +95,7 @@ function LetterForm({ deviceId, recipientName }: LetterFormProps) {
 
   const onSubmit = (form: WriteLetterForm) => {
     createLetterMutation.mutate(
-      { from_device: deviceId, sender_name: form.sender_name, content: form.content },
+      { deviceId, request: { sender_name: form.sender_name, content: form.content } },
       {
         onSuccess: (letter) => {
           saveSenderName(form.sender_name);
@@ -99,14 +107,19 @@ function LetterForm({ deviceId, recipientName }: LetterFormProps) {
 
   return (
     <PageLayout>
-      <header className="mb-6">
+      <BrandHeader />
+
+      <section aria-label="받는 우체통" className="mb-6 rounded-card bg-pink-soft px-5 py-4">
         <p className="text-[13px] leading-[1.4] text-cocoa-soft">받는 우체통</p>
-        <h1 className="font-display text-[28px] leading-[1.3]">{recipientName}</h1>
-      </header>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <h1 className="text-2xl leading-[1.3] font-extrabold">{recipientName}</h1>
+          <ConnectionBadge isOnline={isRecipientOnline} />
+        </div>
+      </section>
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-1 flex-col gap-5">
         <div className="flex flex-col gap-2">
-          <label htmlFor="sender_name" className="font-display text-xl leading-[1.4]">
+          <label htmlFor="sender_name" className="text-base leading-[1.4] font-extrabold">
             보내는 사람
           </label>
           <input
@@ -117,7 +130,7 @@ function LetterForm({ deviceId, recipientName }: LetterFormProps) {
             placeholder="예: 도윤"
             aria-invalid={errors.sender_name ? 'true' : 'false'}
             aria-describedby={errors.sender_name ? 'sender_name_error' : undefined}
-            className="min-h-14 rounded-card border-2 border-paper-line bg-paper px-4 text-base outline-none focus:border-letter-pink"
+            className="min-h-13 rounded-field border-2 border-transparent bg-field px-4 text-base outline-none placeholder:text-cocoa-soft focus:border-letter-pink"
             {...register('sender_name')}
           />
           {errors.sender_name && (
@@ -129,7 +142,7 @@ function LetterForm({ deviceId, recipientName }: LetterFormProps) {
 
         <div className="flex flex-1 flex-col gap-2">
           <div className="flex items-end justify-between">
-            <label htmlFor="content" className="font-display text-xl leading-[1.4]">
+            <label htmlFor="content" className="text-base leading-[1.4] font-extrabold">
               편지
             </label>
             <span
@@ -139,15 +152,15 @@ function LetterForm({ deviceId, recipientName }: LetterFormProps) {
               {contentLength} / {CONTENT_MAX_LENGTH}
             </span>
           </div>
-          {/* 편지지처럼 흰 종이에 옅은 줄을 깐다. 줄 간격은 본문 줄 높이(16px × 2)와 맞춘다. */}
+          {/* 편지지처럼 흰 종이에 옅은 줄을 깐다. 줄 간격은 글자 줄 높이(32px)와 맞춘다. */}
           <textarea
             id="content"
-            rows={10}
+            rows={8}
             maxLength={CONTENT_MAX_LENGTH}
             placeholder="하고 싶은 말을 적어 주세요"
             aria-invalid={errors.content ? 'true' : 'false'}
             aria-describedby={errors.content ? 'content_error' : undefined}
-            className="min-h-80 flex-1 resize-none rounded-card border-2 border-paper-line bg-paper bg-[linear-gradient(to_bottom,transparent_31px,var(--color-paper-line)_31px)] bg-size-[100%_32px] bg-local px-4 py-[6px] text-lg leading-8 outline-none focus:border-letter-pink"
+            className="min-h-64 flex-1 resize-none rounded-field border-2 border-kraft bg-paper bg-[linear-gradient(to_bottom,transparent_31px,var(--color-kraft)_31px)] bg-size-[100%_32px] bg-local px-4 py-[6px] text-lg leading-8 outline-none placeholder:text-cocoa-soft focus:border-letter-pink"
             {...register('content')}
           />
           {errors.content && (
@@ -178,5 +191,18 @@ function LetterForm({ deviceId, recipientName }: LetterFormProps) {
         </Button>
       </form>
     </PageLayout>
+  );
+}
+
+/** 짝 우체통 연결 상태 배지 (피그마: 흰 알약 + 세이지 점) */
+function ConnectionBadge({ isOnline }: { isOnline: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-paper px-2.5 py-1 text-[13px] leading-none font-bold">
+      <span
+        aria-hidden
+        className={`size-2 rounded-full ${isOnline ? 'bg-sage' : 'bg-kraft'}`}
+      />
+      {isOnline ? '연결됨' : '연결 안 됨'}
+    </span>
   );
 }
