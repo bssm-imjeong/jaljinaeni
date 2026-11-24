@@ -23,6 +23,21 @@ def _int_env(name: str, default: int) -> int:
     return int(value, 0)
 
 
+def _list_env(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    value = os.getenv(name)
+    if not value:
+        return default
+    return tuple(item.strip().rstrip("/") for item in value.split(",") if item.strip())
+
+
+# 키오스크 화면(웹)이 열리는 주소. 이 주소에서 온 요청만 로컬 API를 부를 수 있다.
+DEFAULT_LOCAL_API_ALLOWED_ORIGINS = (
+    "https://jal.imjemin.co.kr",
+    "http://localhost:18080",
+    "http://localhost:5173",
+)
+
+
 @dataclass(frozen=True)
 class Config:
     device_id: str
@@ -34,6 +49,9 @@ class Config:
     printer_vendor_id: int
     printer_product_id: int
     printer_device_file: str | None
+    local_api_host: str
+    local_api_port: int
+    local_api_allowed_origins: tuple[str, ...]
 
     @property
     def device_ws_url(self) -> str:
@@ -56,4 +74,7 @@ def load_config() -> Config:
         printer_vendor_id=_int_env("PRINTER_VID", 0),
         printer_product_id=_int_env("PRINTER_PID", 0),
         printer_device_file=os.getenv("PRINTER_DEVICE_FILE", "").strip() or None,
+        local_api_host=os.getenv("LOCAL_API_HOST", "").strip() or "127.0.0.1",
+        local_api_port=_int_env("LOCAL_API_PORT", 8765),
+        local_api_allowed_origins=_list_env("LOCAL_API_ALLOWED_ORIGINS", DEFAULT_LOCAL_API_ALLOWED_ORIGINS),
     )

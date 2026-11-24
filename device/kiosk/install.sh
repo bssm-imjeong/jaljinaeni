@@ -31,6 +31,14 @@ sudo apt-get install -y --no-install-recommends \
   xserver-xorg xinit openbox unclutter x11-xserver-utils xinput curl fonts-noto-cjk
 snap list chromium >/dev/null 2>&1 || sudo snap install chromium
 
+# Chrome 142부터 공개 사이트가 localhost(에이전트 로컬 API)를 부르면 "로컬 네트워크 접근" 허용 팝업이 뜬다.
+# 키오스크에서는 누를 사람이 없으므로 화면 주소에 미리 허용해 둔다. 확인: chrome://policy
+WEB_ORIGIN="$(printf '%s' "$WEB_URL" | sed -E 's#^(https?://[^/]+).*#\1#')"
+for POLICY_DIR in /etc/chromium-browser/policies/managed /etc/chromium/policies/managed; do
+  sudo mkdir -p "$POLICY_DIR"
+  printf '{\n  "LocalNetworkAccessAllowedForUrls": ["%s"]\n}\n' "$WEB_ORIGIN" | sudo tee "$POLICY_DIR/jaljinaeni.json" >/dev/null
+done
+
 echo "[2/6] $KIOSK_DIR/kiosk.env"
 cat > "$KIOSK_DIR/kiosk.env" <<ENV
 DEVICE_ID=$DEVICE_ID

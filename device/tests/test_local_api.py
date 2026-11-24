@@ -1,0 +1,145 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from agent.controller import MailboxController
+from agent.local_api import create_local_api
+from agent.printer import PrintResult
+
+
+class FakePrinter:
+    def is_ready(self):
+        return True
+
+    def print_image(self, image):
+        return PrintResult.success()
+
+
+class FakeSender:
+    """ServerConnection.send 흉내. connected=False면 모아 두고 False를 돌려준다."""
+
+    def __init__(self, connected=True):
+        self.connected = connected
+        self.sent = []
+
+    async def __call__(self, event, data, buffer_if_offline=False):
+        self.sent.append((event, data, buffer_if_offline))
+        return self.connected
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+ORIGIN = "https://jal.imjemin.co.kr"
+
+
+@pytest.fixture
+def setup():
+    sender, clock = FakeSender(), FakeClock()
+    controller = MailboxController(FakePrinter(), clock=clock)
+    controller.attach_sender(sender)
+    app = create_local_api(controller, "mailbox-a", is_connected=lambda: sender.connected, allowed_origins=(ORIGIN,))
+    return TestClient(app), controller, sender, clock
+
+
+def _unread(controller, letter_id):
+    controller._remember_unread(
+        {"id": letter_id, "type": "text", "sender_name": "도윤", "content": "잘 지내세요?", "created_at": "2026-11-24T08:00:00Z"}
+    )
+
+
+def test_health(setup):
+    client, *_ = setup
+    assert client.get("/").json() == {"ok": True, "device_id": "mailbox-a"}
+
+
+def test_status_shows_unread_letters(setup):
+    client, controller, _, _ = setup
+    _unread(controller, 12)
+
+    body = client.get("/status").json()
+
+    assert body["device_id"] == "mailbox-a"
+    assert body["connected"] is True
+    assert body["printer_ok"] is True
+    assert [letter["id"] for letter in body["unread_letters"]] == [12]
+    assert body["unread_letters"][0]["sender_name"] == "도윤"
+
+
+def test_quick_reply_sends_event_and_clears_unread(setup):
+    client, controller, sender, _ = setup
+    _unread(controller, 12)
+
+    response = client.post("/quick-reply", json={"reply": "love"})
+
+    assert response.json() == {"result": "sent"}
+    assert sender.sent == [("quick_reply", {"reply": "love"}, True)]
+    assert client.get("/status").json()["unread_letters"] == []
+
+
+def test_quick_reply_rejects_unknown_reply(setup):
+    client, _, sender, _ = setup
+
+    response = client.post("/quick-reply", json={"reply": "banana"})
+
+    assert response.status_code == 422
+    assert sender.sent == []
+
+
+def test_read_sends_button_source(setup):
+    client, controller, sender, _ = setup
+    _unread(controller, 12)
+
+    assert client.post("/read").json() == {"result": "sent"}
+    assert sender.sent == [("read", {"source": "button"}, True)]
+    assert controller.unread_letters == []
+
+
+def test_presses_within_three_seconds_are_ignored(setup):
+    client, _, sender, clock = setup
+
+    assert client.post("/quick-reply", json={"reply": "thanks"}).json() == {"result": "sent"}
+    clock.now += 2.9
+    assert client.post("/quick-reply", json={"reply": "love"}).json() == {"result": "ignored"}
+    assert client.post("/read").json() == {"result": "ignored"}
+    clock.now += 0.2
+    assert client.post("/quick-reply", json={"reply": "miss"}).json() == {"result": "sent"}
+
+    assert [data for _, data, _ in sender.sent] == [{"reply": "thanks"}, {"reply": "miss"}]
+
+
+def test_offline_press_is_queued(setup):
+    client, _, sender, _ = setup
+    sender.connected = False
+
+    assert client.post("/quick-reply", json={"reply": "love"}).json() == {"result": "queued"}
+    assert client.get("/status").json()["connected"] is False
+    assert sender.sent == [("quick_reply", {"reply": "love"}, True)]
+
+
+def test_cors_allows_kiosk_origin_only(setup):
+    client, *_ = setup
+
+    allowed = client.get("/status", headers={"Origin": ORIGIN})
+    other = client.get("/status", headers={"Origin": "https://evil.example"})
+
+    assert allowed.headers["access-control-allow-origin"] == ORIGIN
+    assert "access-control-allow-origin" not in other.headers
+
+
+async def test_printed_letter_becomes_unread():
+    sender = FakeSender()
+    controller = MailboxController(FakePrinter())
+    controller.attach_sender(sender)
+    await controller._enqueue_letter(
+        {"id": 3, "type": "quick", "sender_name": "할머니 우체통", "content": "사랑해", "created_at": "2026-11-24T08:00:00Z"}
+    )
+    data = await controller._queue.get()
+
+    await controller._print_with_retry(data)
+
+    assert [letter["content"] for letter in controller.unread_letters] == ["사랑해"]
