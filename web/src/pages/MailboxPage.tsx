@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Heart, Loader2, ScrollText } from 'lucide-react';
+import { Heart, Loader2, MailWarning, ScrollText } from 'lucide-react';
 import { useParams, useSearchParams } from 'react-router-dom';
 
 import {
@@ -23,6 +23,7 @@ import { clockFormat, dateWithWeekdayFormat, relativeDateTime, relativeDay } fro
  * - B 편지 왔어요: 편지 내용, 다 읽었어요, 답장 버튼 3개
  * - C 답장 보냈어요: 10초 뒤 자동으로 처음 화면
  * - D 종이가 다 떨어졌어요: 종이 넣었어요
+ * - 편지를 준비하지 못했어요: 편지를 이미지로 못 만들었을 때 (폰트 없음 등). 피그마에는 없는 화면이라 D 모양을 따른다
  * (E·F 어르신 고르기 화면은 서버에 어르신 목록이 생기면 붙인다)
  *
  * 버튼은 파이의 에이전트 로컬 API(?local=)로 보내고, 에이전트가 서버로 전한다.
@@ -68,6 +69,14 @@ export function MailboxPage() {
   let screen: ReactNode;
   if (sentReply) {
     screen = <ReplySentScreen sentReply={sentReply} onDone={closeSentReply} />;
+  } else if (status.print_failed && status.print_error_code === 'render_failed') {
+    screen = (
+      <PrepareFailedScreen
+        gaveUp={status.gave_up_letter_count > 0}
+        isPressing={isPressing}
+        onRetry={() => press({ kind: 'paper-loaded' })}
+      />
+    );
   } else if (status.print_failed) {
     screen = (
       <PaperOutScreen
@@ -323,6 +332,58 @@ function PaperOutScreen({ waitingCount, isPressing, onPaperLoaded }: PaperOutScr
       >
         종이 넣었어요
       </button>
+    </section>
+  );
+}
+
+// ---- 편지를 준비하지 못했어요 (피그마에 없음, D 모양을 따른다) ----
+
+interface PrepareFailedScreenProps {
+  /** 3번 다 실패해서 멈췄으면 true. 아니면 에이전트가 알아서 다시 해 보는 중이다 */
+  gaveUp: boolean;
+  isPressing: boolean;
+  onRetry: () => void;
+}
+
+function PrepareFailedScreen({ gaveUp, isPressing, onRetry }: PrepareFailedScreenProps) {
+  return (
+    <section role="alert" className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
+        <span className="flex size-32 items-center justify-center rounded-full bg-paper text-postbox-red">
+          <MailWarning size={72} aria-hidden />
+        </span>
+        <h2 className="text-[44px] leading-tight font-extrabold">
+          편지를 준비하지
+          <br />
+          못했어요
+        </h2>
+        {gaveUp ? (
+          <p className="text-[30px] leading-[1.5]">
+            아래 버튼을 누르면
+            <br />
+            다시 해 볼게요
+          </p>
+        ) : (
+          <p className="flex items-center gap-3 text-[30px] leading-[1.5]">
+            <Loader2 size={32} className="animate-spin text-letter-pink" aria-hidden />
+            다시 해 보고 있어요
+          </p>
+        )}
+        <p className="mt-4 w-full rounded-3xl bg-paper px-6 py-5 text-[24px] text-cocoa-soft">
+          계속 안 되면 가족에게 알려 주세요
+        </p>
+      </div>
+
+      {gaveUp && (
+        <button
+          type="button"
+          disabled={isPressing}
+          onClick={onRetry}
+          className="h-28 shrink-0 rounded-3xl bg-postbox-red text-[38px] font-extrabold text-paper transition-transform active:translate-y-1 disabled:opacity-60"
+        >
+          다시 해 보기
+        </button>
+      )}
     </section>
   );
 }

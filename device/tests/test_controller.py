@@ -4,6 +4,7 @@ import pytest
 
 from agent.controller import MailboxController
 from agent.printer import PrintResult
+from agent.render import FontNotFoundError
 
 
 class FakePrinter:
@@ -80,7 +81,7 @@ async def test_retries_then_succeeds_with_error_events(running):
     await _drain(controller)
 
     assert sender.sent == [
-        ("error", {"code": "printer_offline", "letter_id": 7}),
+        ("error", {"code": "printer_offline", "letter_id": 7, "attempts": 1, "gave_up": False}),
         ("printed", {"letter_id": 7}),
     ]
 
@@ -96,6 +97,9 @@ async def test_gives_up_after_three_failures_without_printed(running):
     await _drain(controller)
 
     assert [event for event, _ in sender.sent] == ["error", "error", "error"]
+    # 마지막 오류에만 gave_up을 붙여서 서버가 관리자 페이지용으로 저장한다.
+    assert [data["gave_up"] for _, data in sender.sent] == [False, False, True]
+    assert [data["attempts"] for _, data in sender.sent] == [1, 2, 3]
     assert len(printer.printed) == 3
 
 
@@ -138,3 +142,65 @@ async def test_invalid_letter_id_is_ignored(running):
     controller.attach_sender(sender)
     await controller.handle_server_event("new_letter", {"content": "id 없음"})
     assert controller._queue.empty()
+
+
+async def test_render_failure_is_retried_and_reported(running, monkeypatch):
+    from agent import controller as controller_module
+
+    calls = []
+
+    def broken_render(letter):
+        calls.append(letter)
+        raise FontNotFoundError("No Korean font found")
+
+    monkeypatch.setattr(controller_module, "render_letter", broken_render)
+    printer, sender = FakePrinter(), Recorder()
+    controller = MailboxController(printer, retry_delay=0)
+    controller.attach_sender(sender)
+    await running(controller)
+
+    await controller.handle_server_event("new_letter", _letter(4))
+    await _drain(controller)
+
+    assert len(calls) == 3
+    assert printer.printed == []
+    assert controller.print_failed is True
+    assert controller.print_error_code == "render_failed"
+    assert controller.gave_up_letter_count == 1
+    last_event, last_data = sender.sent[-1]
+    assert last_event == "error"
+    assert last_data["code"] == "render_failed"
+    assert last_data["gave_up"] is True
+    assert last_data["detail"] == "FontNotFoundError: No Korean font found"
+    # 편지 본문은 오류 설명에 들어가지 않는다.
+    assert "잘 지내세요" not in last_data["detail"]
+
+
+async def test_render_recovers_after_retry_button(running, monkeypatch):
+    from agent import controller as controller_module
+
+    real_render = controller_module.render_letter
+    broken = {"on": True}
+
+    def flaky_render(letter):
+        if broken["on"]:
+            raise FontNotFoundError("missing")
+        return real_render(letter)
+
+    monkeypatch.setattr(controller_module, "render_letter", flaky_render)
+    printer, sender = FakePrinter(), Recorder()
+    controller = MailboxController(printer, retry_delay=0)
+    controller.attach_sender(sender)
+    await running(controller)
+
+    await controller.handle_server_event("new_letter", _letter(6))
+    await _drain(controller)
+    broken["on"] = False  # 폰트를 넣었다
+    assert await controller.retry_failed_letters() == 1
+    await _drain(controller)
+
+    assert len(printer.printed) == 1
+    assert controller.print_failed is False
+    assert controller.print_error_code is None
+    assert controller.gave_up_letter_count == 0
+    assert sender.sent[-1] == ("printed", {"letter_id": 6})

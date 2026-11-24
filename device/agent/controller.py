@@ -15,8 +15,8 @@ new_letter를 받으면:
 - 둘 다 3초 안에 다시 누르면 무시하고, 연결이 없으면 모아 뒀다가 다시 붙으면 보낸다 (ws_client.py).
 - 누르면 "편지 있음" 상태(`unread_letters`)를 비운다.
 
-인쇄가 실패하면(종이 없음 등) `print_failed`가 켜지고, 3번 다 실패한 편지는 `failed_letters`에 남는다.
-화면의 "종이 넣었어요"(`retry_failed_letters`)를 누르면 다시 큐에 넣는다.
+이미지 만들기나 인쇄가 실패하면 `print_failed`와 `print_error_code`가 켜지고, 3번 다 실패한 편지는
+`failed_letters`에 남는다. 화면의 "종이 넣었어요" / "다시 해 보기"(`retry_failed_letters`)를 누르면 다시 큐에 넣는다.
 """
 
 from __future__ import annotations
@@ -55,6 +55,17 @@ PRESS_QUEUED = "queued"  # 연결이 없어서 모아 뒀다. 다시 붙으면 �
 PRESS_IGNORED = "ignored"  # 3초 안에 또 눌러서 무시했다
 
 
+# 편지를 이미지로 만들지 못했다 (폰트 없음 등). 인쇄 오류 코드는 printer.py
+ERROR_RENDER_FAILED = "render_failed"
+# 관리자 페이지에 보낼 오류 설명 최대 길이
+ERROR_DETAIL_MAX_LENGTH = 500
+
+
+def _describe_error(error: Exception) -> str:
+    """예외 이름과 메시지. 편지 본문은 넣지 않는다."""
+    return f"{type(error).__name__}: {error}"[:ERROR_DETAIL_MAX_LENGTH]
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -89,6 +100,8 @@ class MailboxController:
         self._last_quick_reply: dict[str, str] | None = None
         # 마지막 인쇄 시도가 실패했는지 (화면의 "종이가 다 떨어졌어요")
         self._print_failed = False
+        # 마지막 실패의 오류 코드 (render_failed, paper_out, ...). 화면 문구를 고른다.
+        self._print_error_code: str | None = None
         # 3번 다 실패해서 멈춘 편지. "종이 넣었어요"를 누르면 다시 인쇄한다.
         self._failed_letters: OrderedDict[int, dict[str, Any]] = OrderedDict()
 
@@ -133,19 +146,18 @@ class MailboxController:
                 self._queue.task_done()
 
     async def _print_with_retry(self, data: dict[str, Any]) -> None:
-        letter_id = data["id"]
-        try:
-            image = render_letter(PrintableLetter.from_event_data(data))
-        except Exception:
-            # 이미지가 안 만들어지는 편지는 다시 해도 같으므로 바로 알린다.
-            logger.exception("cannot render letter %s", letter_id)
-            await self._send("error", {"code": "print_failed", "letter_id": letter_id})
-            return
+        """이미지 만들기와 인쇄를 묶어서 최대 3번 한다.
 
+        실패할 때마다 `error`를 보내고, 마지막 실패에는 `gave_up: true`를 붙인다.
+        서버는 gave_up인 오류를 관리자 페이지용으로 저장한다.
+        이미지 만들기 실패(폰트 없음 등)도 다시 시도한다. 그사이 폰트를 넣으면 될 수 있다.
+        """
+        letter_id = data["id"]
         for attempt in range(1, self._print_attempts + 1):
-            result: PrintResult = await asyncio.to_thread(self._printer.print_image, image)
-            if result.ok:
+            error_code, detail = await self._render_and_print(data)
+            if error_code is None:
                 self._print_failed = False
+                self._print_error_code = None
                 self._failed_letters.pop(letter_id, None)
                 self._remember_printed(letter_id)
                 self._remember_unread(data)
@@ -156,14 +168,37 @@ class MailboxController:
                 return
 
             self._print_failed = True
+            self._print_error_code = error_code
+            gave_up = attempt == self._print_attempts
             logger.warning("print attempt %d/%d failed for letter %s: %s",
-                           attempt, self._print_attempts, letter_id, result.error_code)
-            await self._send("error", {"code": result.error_code, "letter_id": letter_id})
-            if attempt < self._print_attempts:
+                           attempt, self._print_attempts, letter_id, error_code)
+            error_data: dict[str, Any] = {
+                "code": error_code,
+                "letter_id": letter_id,
+                "attempts": attempt,
+                "gave_up": gave_up,
+            }
+            if detail:
+                error_data["detail"] = detail
+            await self._send("error", error_data)
+            if not gave_up:
                 await asyncio.sleep(self._retry_delay)
 
         self._failed_letters[letter_id] = data
         logger.error("giving up letter %s after %d attempts; will retry on reconnect", letter_id, self._print_attempts)
+
+    async def _render_and_print(self, data: dict[str, Any]) -> tuple[str | None, str | None]:
+        """성공하면 (None, None), 실패하면 (오류 코드, 설명)"""
+        try:
+            image = render_letter(PrintableLetter.from_event_data(data))
+        except Exception as error:
+            logger.exception("cannot render letter %s", data["id"])
+            return ERROR_RENDER_FAILED, _describe_error(error)
+
+        result: PrintResult = await asyncio.to_thread(self._printer.print_image, image)
+        if result.ok:
+            return None, None
+        return result.error_code, None
 
     def _remember_printed(self, letter_id: int) -> None:
         self._printed_ids[letter_id] = None
@@ -196,6 +231,15 @@ class MailboxController:
         return self._print_failed
 
     @property
+    def print_error_code(self) -> str | None:
+        return self._print_error_code
+
+    @property
+    def gave_up_letter_count(self) -> int:
+        """3번 다 실패해서 멈춘 편지 수. 0보다 크면 화면에 "다시 해 보기" 버튼을 보여준다."""
+        return len(self._failed_letters)
+
+    @property
     def waiting_letter_count(self) -> int:
         """인쇄를 기다리는 편지 수 (큐에 있는 것 + 실패해서 멈춘 것)"""
         return len(self._waiting_ids) + len(self._failed_letters)
@@ -205,6 +249,7 @@ class MailboxController:
         letters = list(self._failed_letters.values())
         self._failed_letters.clear()
         self._print_failed = False
+        self._print_error_code = None
         for data in letters:
             await self._enqueue_letter(data)
         logger.info("retrying %d failed letters", len(letters))
