@@ -155,6 +155,10 @@ git pull origin main && docker compose up -d --build
 3. 터널의 Public Hostname 추가: Service `HTTP`, URL `web:80` (컨테이너 이름이라 `localhost`가 아니다)
 4. 실행: `docker compose --profile tunnel up -d`
 
+라즈베리파이 배포에서는 루트 `.env`에 `WEB_PORT=127.0.0.1:18080`을 둔다 (80은 다른 서비스가 쓰고 있다).
+이때 파이 안에서의 확인은 `curl localhost:18080/health`, 키오스크는 `KIOSK_WEB_URL=http://localhost:18080`,
+에이전트는 `SERVER_WS_URL=ws://localhost:18080/ws/device`로 맞춘다.
+
 `--profile tunnel` 없이 `docker compose up -d`를 하면 터널 없이 web, api만 뜬다.
 업데이트할 때도 `docker compose --profile tunnel up -d --build`로 띄운다.
 
