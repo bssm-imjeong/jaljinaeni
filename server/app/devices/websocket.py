@@ -13,6 +13,7 @@ from app.core.database import SessionLocal
 from app.devices import service as device_service
 from app.devices.connection_manager import connection_manager
 from app.letters import delivery
+from app.letters import service as letter_service
 
 logger = logging.getLogger(__name__)
 
@@ -53,10 +54,52 @@ async def handle_printed(device_id: str, data: dict[str, Any]) -> None:
         delivery.mark_printed(db, device_id, letter_id)
 
 
+# read 이벤트의 source: 종이를 꺼낸 걸 센서가 알아챘는지, 어르신이 버튼을 눌렀는지
+READ_SOURCES = ("sensor", "button")
+
+
+async def handle_read(device_id: str, data: dict[str, Any]) -> None:
+    source = data.get("source")
+    if source not in READ_SOURCES:
+        # source가 이상해도 어르신이 편지를 꺼낸 건 맞으니 읽음 처리는 한다.
+        logger.warning("device %s sent read with unknown source %r", device_id, source)
+    with SessionLocal() as db:
+        read_letters = delivery.mark_received_letters_read(db, device_id)
+    logger.info("device %s read (source=%s, letters=%d)", device_id, source, len(read_letters))
+
+
+async def handle_quick_reply(device_id: str, data: dict[str, Any]) -> None:
+    reply = data.get("reply")
+    # 문자열이 아니면(리스트 등) dict 조회에서 TypeError가 나므로 먼저 거른다.
+    if not isinstance(reply, str) or reply not in letter_service.QUICK_REPLY_TEXTS:
+        # 어떤 문구를 보낼지 모르면 답장을 만들지 않는다. 우체통 프로그램 오류이므로 로그로 남긴다.
+        logger.warning("device %s sent quick_reply with unknown reply %r", device_id, reply)
+        return
+    with SessionLocal() as db:
+        try:
+            letter = letter_service.create_quick_reply(db, device_id, reply)
+        except letter_service.PairNotFoundError:
+            logger.warning("device %s sent quick_reply but has no pair device", device_id)
+            return
+        # 답장 버튼을 눌렀다는 건 편지를 읽었다는 뜻이다 (docs/API.md).
+        read_letters = delivery.mark_received_letters_read(db, device_id)
+        logger.info(
+            "device %s quick_reply %s saved as letter %s (letters read=%d)",
+            device_id,
+            reply,
+            letter.id,
+            len(read_letters),
+        )
+        # DB 저장을 먼저 끝낸 뒤 보낸다. 짝 우체통이 꺼져 있으면 다음 hello 때 보내진다.
+        await delivery.deliver_letter(letter)
+
+
 EVENT_HANDLERS: dict[str, EventHandler] = {
     "hello": handle_hello,
     "heartbeat": handle_heartbeat,
     "printed": handle_printed,
+    "read": handle_read,
+    "quick_reply": handle_quick_reply,
 }
 
 
