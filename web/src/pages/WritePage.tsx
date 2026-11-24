@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Loader2, MailQuestion, Send, WifiOff } from 'lucide-react';
+import { Inbox, Loader2, MailQuestion, Send, WifiOff } from 'lucide-react';
 import { useForm, useWatch } from 'react-hook-form';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { getErrorStatus } from '../api/client';
 import { BrandHeader } from '../components/BrandHeader';
@@ -107,7 +107,17 @@ function LetterForm({ deviceId, recipientName, isRecipientOnline }: LetterFormPr
 
   return (
     <PageLayout>
-      <BrandHeader />
+      <BrandHeader
+        action={
+          <Link
+            to={`/inbox/${encodeURIComponent(deviceId)}`}
+            className="inline-flex min-h-12 items-center gap-1.5 rounded-card px-3 text-base font-extrabold text-cocoa focus-visible:outline-3 focus-visible:outline-letter-pink"
+          >
+            <Inbox size={22} aria-hidden />
+            편지함
+          </Link>
+        }
+      />
 
       <section aria-label="받는 우체통" className="mb-6 rounded-card bg-pink-soft px-5 py-4">
         <p className="text-[13px] leading-[1.4] text-cocoa-soft">받는 우체통</p>

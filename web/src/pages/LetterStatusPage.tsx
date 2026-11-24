@@ -1,4 +1,4 @@
-import { Loader2, MailQuestion, PenLine, WifiOff } from 'lucide-react';
+import { Inbox, Loader2, MailQuestion, PenLine, WifiOff } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { getErrorStatus } from '../api/client';
@@ -9,6 +9,7 @@ import { MessageScreen } from '../components/MessageScreen';
 import { PageLayout } from '../components/PageLayout';
 import { useDevice } from '../hooks/useDevice';
 import { useLetter } from '../hooks/useLetter';
+import { formatKoreanTime } from '../lib/koreanTime';
 
 /** /letters/:letterId 편지 상태 화면 (피그마 "02 편지 보냄") */
 export function LetterStatusPage() {
@@ -97,6 +98,12 @@ function LetterStatus({ letter }: { letter: Letter }) {
         <Button onClick={() => navigate(`/write/${encodeURIComponent(letter.from_device)}`)}>
           <PenLine size={22} aria-hidden />한 통 더 쓰기
         </Button>
+        <Button
+          variant="secondary"
+          onClick={() => navigate(`/inbox/${encodeURIComponent(letter.from_device)}`)}
+        >
+          <Inbox size={22} aria-hidden />편지함 보기
+        </Button>
       </div>
     </PageLayout>
   );
@@ -148,15 +155,4 @@ function StatusSteps({ letter }: { letter: Letter }) {
       ))}
     </ol>
   );
-}
-
-const koreanTimeFormat = new Intl.DateTimeFormat('ko-KR', {
-  timeZone: 'Asia/Seoul',
-  hour: 'numeric',
-  minute: '2-digit',
-});
-
-/** 서버의 UTC 시각을 한국 시간 "오후 3:12"로 바꾼다. */
-function formatKoreanTime(isoTime: string): string {
-  return koreanTimeFormat.format(new Date(isoTime));
 }

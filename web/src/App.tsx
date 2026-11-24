@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { MailQuestion } from 'lucide-react';
 
 import { MessageScreen } from './components/MessageScreen';
+import { InboxPage } from './pages/InboxPage';
 import { LetterStatusPage } from './pages/LetterStatusPage';
 import { WritePage } from './pages/WritePage';
 
@@ -15,6 +16,7 @@ function App() {
         <Routes>
           <Route path="/write/:deviceId" element={<WritePage />} />
           <Route path="/letters/:letterId" element={<LetterStatusPage />} />
+          <Route path="/inbox/:deviceId" element={<InboxPage />} />
           <Route
             path="*"
             element={
