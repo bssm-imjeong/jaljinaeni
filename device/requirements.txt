@@ -2,3 +2,6 @@ pillow==13.0.0
 websockets==17.4
 python-dotenv==1.2.4
 python-escpos[usb]==3.1
+# 키오스크 화면용 로컬 API (서버와 같은 버전)
+fastapi==0.121.3
+uvicorn==0.38.0
