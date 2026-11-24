@@ -92,6 +92,12 @@ def test_quick_reply_ignores_unknown_reply(client, db):
     assert db.get(Letter, letter.id).read_at is None
 
 
+def test_quick_reply_ignores_non_string_reply(client, db):
+    _send_quick_reply(client, ["love"])
+
+    assert _quick_letters(db) == []
+
+
 def test_quick_reply_without_pair_saves_nothing(client, db):
     db.get(Device, "mailbox-a").pair_id = None
     db.commit()

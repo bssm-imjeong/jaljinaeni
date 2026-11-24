@@ -70,7 +70,8 @@ async def handle_read(device_id: str, data: dict[str, Any]) -> None:
 
 async def handle_quick_reply(device_id: str, data: dict[str, Any]) -> None:
     reply = data.get("reply")
-    if reply not in letter_service.QUICK_REPLY_TEXTS:
+    # 문자열이 아니면(리스트 등) dict 조회에서 TypeError가 나므로 먼저 거른다.
+    if not isinstance(reply, str) or reply not in letter_service.QUICK_REPLY_TEXTS:
         # 어떤 문구를 보낼지 모르면 답장을 만들지 않는다. 우체통 프로그램 오류이므로 로그로 남긴다.
         logger.warning("device %s sent quick_reply with unknown reply %r", device_id, reply)
         return
