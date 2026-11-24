@@ -1,9 +1,11 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.alerts.scheduler import run_alert_scheduler
 from app.core.config import settings
 from app.core.database import init_db
 from app.devices.router import router as devices_router
@@ -16,7 +18,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    alert_task = asyncio.create_task(run_alert_scheduler()) if settings.ALERT_CHECK_SECONDS > 0 else None
     yield
+    if alert_task is not None:
+        alert_task.cancel()
 
 
 app = FastAPI(

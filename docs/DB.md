@@ -66,12 +66,12 @@ devices.pair_id ── devices.id (서로를 가리킴)
 
 ## 알림 규칙
 
-스케줄러가 10분마다 검사한다.
+서버 안의 스케줄러가 `ALERT_CHECK_SECONDS`초(기본 60초)마다 검사한다. 기준 시간은 `.env`로 바꾼다 (시연 때는 분 단위로 줄인다).
 
 | type | 생기는 조건 | 사라지는 조건 |
 |---|---|---|
-| `unread` | `printed_at`이 있고 `read_at`이 없는 편지가 `ALERT_UNREAD_DAYS`일 지남 | 그 편지가 읽음이 됨 |
-| `offline` | 짝 우체통의 `last_seen`이 10분 넘게 안 바뀜 | 다시 heartbeat가 옴 |
+| `unread` | `printed_at`이 있고 `read_at`이 없는 편지가 `ALERT_UNREAD_MINUTES`분(기본 2880분 = 2일) 지남. 알림은 보낸 우체통(`from_device`)에 생기고, 한 편지로는 한 번만 생긴다 | 그 편지가 읽음이 됨 |
+| `offline` | 짝 우체통의 `last_seen`이 `ALERT_OFFLINE_MINUTES`분(기본 10분) 넘게 안 바뀜. 한 번도 연결된 적 없으면(`last_seen` 없음) 알리지 않는다 | 다시 heartbeat가 옴 |
 
 `resolved_at`이 비어 있는 알림만 `GET /api/devices/{id}`에 나온다.
 

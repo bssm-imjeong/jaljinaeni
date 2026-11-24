@@ -16,7 +16,7 @@ class PairDeviceResponse(BaseModel):
 
 
 class DeviceAlertResponse(BaseModel):
-    """안부 알림 (docs/DB.md alerts). 알림 기능(F6)은 아직 없어서 지금은 항상 빈 목록이다."""
+    """안부 알림 (docs/DB.md alerts). 해결되지 않은 알림만 내려간다."""
 
     id: int
     type: Literal["unread", "offline"]

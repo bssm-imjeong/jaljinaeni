@@ -17,6 +17,14 @@ class Settings(BaseSettings):
     # 마지막 heartbeat가 이 시간 안이면 online (docs/API.md)
     DEVICE_ONLINE_SECONDS: int = 90
 
+    # 안부 알림 (docs/SPEC.md F6). 시연 때는 분 단위로 줄여서 쓴다.
+    # 인쇄된 편지를 이 시간(분) 동안 안 읽으면 알림. 기본 2일
+    ALERT_UNREAD_MINUTES: int = 2 * 24 * 60
+    # 우체통이 이 시간(분) 넘게 연결되지 않으면 알림
+    ALERT_OFFLINE_MINUTES: int = 10
+    # 알림 검사 주기(초). 0이면 검사하지 않는다 (테스트용)
+    ALERT_CHECK_SECONDS: int = 60
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
