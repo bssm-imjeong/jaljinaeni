@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     # 알림 검사 주기(초). 0이면 검사하지 않는다 (테스트용)
     ALERT_CHECK_SECONDS: int = 60
 
+    # 관리자 페이지(/admin)와 관리자 API에 쓰는 토큰. 비워 두면 관리자 API를 막는다.
+    ADMIN_TOKEN: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]

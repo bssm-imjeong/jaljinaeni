@@ -28,7 +28,7 @@ mkdir -p "$KIOSK_DIR"
 echo "[1/6] 패키지 설치"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  xserver-xorg xinit openbox unclutter x11-xserver-utils xinput curl fonts-noto-cjk
+  xserver-xorg xinit openbox unclutter x11-xserver-utils xinput curl fonts-noto-cjk fonts-nanum
 snap list chromium >/dev/null 2>&1 || sudo snap install chromium
 
 # Chrome 142부터 공개 사이트가 localhost(에이전트 로컬 API)를 부르면 "로컬 네트워크 접근" 허용 팝업이 뜬다.
@@ -38,6 +38,15 @@ for POLICY_DIR in /etc/chromium-browser/policies/managed /etc/chromium/policies/
   sudo mkdir -p "$POLICY_DIR"
   printf '{\n  "LocalNetworkAccessAllowedForUrls": ["%s"]\n}\n' "$WEB_ORIGIN" | sudo tee "$POLICY_DIR/jaljinaeni.json" >/dev/null
 done
+
+# 편지 인쇄용 폰트 (Jua, Gothic A1). 없으면 에이전트가 편지를 이미지로 못 만든다.
+# 받지 못해도 위에서 설치한 나눔고딕(fonts-nanum)으로 대신 인쇄한다.
+FONT_SCRIPT="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)/scripts/download_fonts.sh"
+if [ -f "$FONT_SCRIPT" ]; then
+  bash "$FONT_SCRIPT" || echo "인쇄용 폰트를 받지 못했어요. 나눔고딕으로 대신 인쇄합니다." >&2
+else
+  echo "scripts/download_fonts.sh 가 없어서 나눔고딕으로 인쇄합니다 (레포 안에서 실행하면 받아요)." >&2
+fi
 
 echo "[2/6] $KIOSK_DIR/kiosk.env"
 cat > "$KIOSK_DIR/kiosk.env" <<ENV

@@ -153,6 +153,21 @@ Response `200` (없는 우체통이면 `404`)
   - 해결되지 않은 알림만 오래된 순서로 나온다. 생기고 사라지는 규칙은 [DB.md 알림 규칙](DB.md#알림-규칙)을 따른다.
   - `message`는 화면에 그대로 보여줄 문구다. `unread`는 하루가 넘으면 "보낸 편지를 N일째 읽지 않았어요", 아니면 "보낸 편지를 아직 읽지 않았어요". `offline`은 "할머니 우체통이 10분 넘게 연결되지 않았어요"
 
+### GET /api/admin/device-errors (관리자)
+
+헤더 `X-Admin-Token`이 서버 `.env`의 `ADMIN_TOKEN`과 같아야 한다. 우체통이 3번 다시 해도 안 돼서 포기한 오류를 최신순으로 돌려준다.
+
+| 쿼리 | 기본값 | 설명 |
+|---|---|---|
+| `limit` | 50 | 1~200 |
+
+Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", "attempts", "created_at"}]}`
+
+| 코드 | 경우 |
+|---|---|
+| 401 | 토큰이 없거나 틀림 |
+| 503 | 서버에 `ADMIN_TOKEN`이 없음 |
+
 ## WebSocket
 
 - 경로: `/ws/device/{device_id}`
@@ -173,7 +188,7 @@ Response `200` (없는 우체통이면 `404`)
 | `printed` | 우체통 → 서버 | `{ "letter_id": 12 }` | 인쇄가 끝남. 서버는 `printed_at`을 기록한다 |
 | `read` | 우체통 → 서버 | `{ "source": "sensor" }` | 종이를 꺼냄. `source`는 `sensor` 또는 `button` |
 | `quick_reply` | 우체통 → 서버 | `{ "reply": "love" }` | 버튼 답장. `thanks` / `love` / `miss` |
-| `error` | 우체통 → 서버 | `{ "code": "paper_out", "letter_id": 12 }` | 인쇄 실패 등. `letter_id`는 없을 수 있다 |
+| `error` | 우체통 → 서버 | `{ "code": "render_failed", "letter_id": 12, "attempts": 3, "gave_up": true, "detail": "FontNotFoundError: ..." }` | 인쇄 실패 등. `letter_id`, `detail`은 없을 수 있다. 3번째 실패에 `gave_up: true` |
 
 ### 서버 동작
 
@@ -181,7 +196,7 @@ Response `200` (없는 우체통이면 `404`)
 - `printed`: 해당 편지의 `printed_at`을 채운다.
 - `read`: 이 우체통이 받은 편지 중 인쇄됐고 안 읽은 것을 모두 읽음(`read_at`)으로 바꾼다. 인쇄 전 편지와 이미 읽은 편지는 그대로 둔다. `source`는 로그에만 남기고 DB에는 저장하지 않는다. `source`가 `sensor`, `button`이 아니어도 읽음 처리는 한다.
 - `quick_reply`: `quick` 편지를 만들어 저장하고 짝 우체통에 `new_letter`로 보낸다. 그리고 `read`와 같은 읽음 처리를 한다. `sender_name`에는 보낸 우체통 이름을 넣는다. 짝 우체통이 꺼져 있으면 다음 `hello` 때 보내진다. `reply`가 `thanks`, `love`, `miss`가 아니거나 짝 우체통이 없으면 아무것도 하지 않고 로그만 남긴다.
-- `error`: 로그에 남긴다. `printed_at`은 채우지 않아서 다음 `hello` 때 다시 보내진다.
+- `error`: 로그에 남긴다. `gave_up`이 `true`면 `device_errors`에 저장해서 관리자 페이지(`/admin`)에 보여준다. `printed_at`은 채우지 않아서 다음 `hello` 때 다시 보내진다.
 
 ### 빠른 답장 문구
 
@@ -198,6 +213,7 @@ Response `200` (없는 우체통이면 `404`)
 | `printer_offline` | 프린터가 꺼졌거나 USB에서 안 보임 |
 | `paper_out` | 용지 없음 (프린터가 알려줄 때만) |
 | `print_failed` | 그 밖의 인쇄 실패 |
+| `render_failed` | 편지를 이미지로 만들지 못함 (폰트 없음 등) |
 
 ## 확인이 필요한 것
 

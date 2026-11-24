@@ -7,7 +7,7 @@
 - GET  /status       연결 상태, 프린터 상태, 안 읽은 편지
 - POST /quick-reply  {"reply": "thanks" | "love" | "miss"}
 - POST /read         "다 읽었어요"
-- POST /printer/retry "종이 넣었어요". 인쇄에 실패한 편지를 다시 인쇄한다
+- POST /printer/retry "종이 넣었어요" / "다시 해 보기". 3번 실패해서 멈춘 편지를 다시 인쇄한다
 """
 
 from __future__ import annotations
@@ -52,6 +52,10 @@ class StatusResponse(BaseModel):
     printer_ok: bool
     # 마지막 인쇄가 실패했다 (종이 없음 등). 화면에 "종이가 다 떨어졌어요"를 띄운다.
     print_failed: bool
+    # 마지막 실패 이유: render_failed(편지를 이미지로 못 만듦) / paper_out / printer_offline / print_failed
+    print_error_code: str | None
+    # 3번 다 실패해서 멈춘 편지 수. 화면의 "다시 해 보기"를 눌러야 다시 인쇄한다
+    gave_up_letter_count: int
     # 인쇄를 기다리는 편지 수
     waiting_letter_count: int
     unread_letters: list[UnreadLetter]
@@ -87,6 +91,8 @@ def create_local_api(
             connected=is_connected(),
             printer_ok=controller.printer_ok(),
             print_failed=controller.print_failed,
+            print_error_code=controller.print_error_code,
+            gave_up_letter_count=controller.gave_up_letter_count,
             waiting_letter_count=controller.waiting_letter_count,
             unread_letters=[UnreadLetter(**letter) for letter in controller.unread_letters],
             last_quick_reply=controller.last_quick_reply,
