@@ -122,11 +122,45 @@ cp server/.env.example server/.env
 
 `server/.env`는 Git에 올리지 않는다.
 
+DB를 도커를 띄우는 컴퓨터(예: 라즈베리파이)에 직접 설치했다면 `DATABASE_URL`의 호스트를 `localhost`가 아니라 `host.docker.internal`로 쓴다.
+컨테이너 안의 `localhost`는 컨테이너 자신이다. PostgreSQL은 도커 네트워크에서 오는 접속을 받도록 설정한다.
+
+```bash
+# postgresql.conf
+listen_addresses = '*'
+# pg_hba.conf (도커 네트워크 대역만 허용)
+host jaljinaeni jaljinaeni 172.16.0.0/12 scram-sha-256
+```
+
+처음 한 번은 우체통 데이터를 넣는다: `docker compose exec api python seed.py`
+
 ### 2. 배포 / 업데이트
 
 ```bash
 git pull origin main && docker compose up -d --build
 ```
+
+### 외부 공개 (Cloudflare Tunnel)
+
+공유기 포트포워딩 없이 `https://도메인`으로 연다. 터널도 compose 안의 `tunnel` 컨테이너로 띄운다.
+
+1. Cloudflare 대시보드 → Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared)
+2. 설치 화면의 명령에서 `eyJ...` 토큰만 복사해 루트 `.env`에 넣는다
+
+   ```bash
+   cp .env.example .env
+   # CLOUDFLARE_TUNNEL_TOKEN=eyJ...
+   ```
+
+3. 터널의 Public Hostname 추가: Service `HTTP`, URL `web:80` (컨테이너 이름이라 `localhost`가 아니다)
+4. 실행: `docker compose --profile tunnel up -d`
+
+라즈베리파이 배포에서는 루트 `.env`에 `WEB_PORT=127.0.0.1:18080`을 둔다 (80은 다른 서비스가 쓰고 있다).
+이때 파이 안에서의 확인은 `curl localhost:18080/health`, 키오스크는 `KIOSK_WEB_URL=http://localhost:18080`,
+에이전트는 `SERVER_WS_URL=ws://localhost:18080/ws/device`로 맞춘다.
+
+`--profile tunnel` 없이 `docker compose up -d`를 하면 터널 없이 web, api만 뜬다.
+업데이트할 때도 `docker compose --profile tunnel up -d --build`로 띄운다.
 
 ### 3. 확인
 

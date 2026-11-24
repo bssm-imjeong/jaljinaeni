@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.database import init_db
+from app.devices.router import router as devices_router
 from app.devices.websocket import router as device_websocket_router
 from app.letters.router import router as letters_router
 
@@ -36,6 +37,7 @@ app.add_middleware(
 
 app.include_router(device_websocket_router)
 app.include_router(letters_router)
+app.include_router(devices_router)
 
 
 @app.get("/")

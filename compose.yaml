@@ -13,8 +13,10 @@ services:
 
     restart: unless-stopped
 
+    # 파이에서 80 포트를 이미 쓰고 있으면 루트 .env 에 WEB_PORT=8080 처럼 바꾼다.
+    # 터널은 컨테이너끼리 web:80 으로 붙으므로 이 값과 상관없다.
     ports:
-      - "80:80"
+      - "${WEB_PORT:-80}:80"
 
     depends_on:
       api:
@@ -39,8 +41,42 @@ services:
     env_file:
       - ./server/.env
 
+    # DB(PostgreSQL)를 같은 컴퓨터에 직접 설치했을 때 컨테이너에서 host.docker.internal 로 접속한다.
+    # macOS Docker Desktop은 원래 되고, Linux(라즈베리파이)는 이 설정이 있어야 된다.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
     expose:
       - "8000"
+
+    networks:
+      - jaljinaeni-network
+
+  # ========================================
+  # Cloudflare Tunnel (외부 공개)
+  # 켜기: docker compose --profile tunnel up -d
+  # 루트 .env 의 CLOUDFLARE_TUNNEL_TOKEN 을 쓴다 (.env.example 참고).
+  # 대시보드 Public Hostname 의 Service 는 http://web:80 으로 둔다.
+  # ========================================
+
+  tunnel:
+    container_name: jaljinaeni-tunnel
+
+    image: cloudflare/cloudflared:latest
+
+    profiles:
+      - tunnel
+
+    restart: unless-stopped
+
+    command: tunnel --no-autoupdate run
+
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+
+    depends_on:
+      web:
+        condition: service_started
 
     networks:
       - jaljinaeni-network
