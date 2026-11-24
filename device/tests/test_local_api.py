@@ -7,11 +7,14 @@ from agent.printer import PrintResult
 
 
 class FakePrinter:
+    def __init__(self, results=None):
+        self.results = list(results or [])
+
     def is_ready(self):
         return True
 
     def print_image(self, image):
-        return PrintResult.success()
+        return self.results.pop(0) if self.results else PrintResult.success()
 
 
 class FakeSender:
@@ -143,3 +146,46 @@ async def test_printed_letter_becomes_unread():
     await controller._print_with_retry(data)
 
     assert [letter["content"] for letter in controller.unread_letters] == ["사랑해"]
+
+
+def test_status_remembers_last_quick_reply(setup):
+    client, *_ = setup
+    assert client.get("/status").json()["last_quick_reply"] is None
+
+    client.post("/quick-reply", json={"reply": "miss"})
+
+    last = client.get("/status").json()["last_quick_reply"]
+    assert last["reply"] == "miss"
+    assert last["pressed_at"].endswith("Z")
+
+
+def _letter_data(letter_id):
+    return {"id": letter_id, "type": "text", "sender_name": "도윤", "content": "안녕", "created_at": "2026-11-24T08:00:00Z"}
+
+
+async def test_failed_letter_waits_until_paper_retry():
+    printer = FakePrinter([PrintResult.failure("paper_out")] * 3)
+    controller = MailboxController(printer, retry_delay=0)
+    controller.attach_sender(FakeSender())
+    await controller._enqueue_letter(_letter_data(8))
+    await controller._print_with_retry(await controller._queue.get())
+    controller._waiting_ids.discard(8)
+
+    assert controller.print_failed is True
+    assert controller.waiting_letter_count == 1
+    assert controller.unread_letters == []
+
+    assert await controller.retry_failed_letters() == 1
+    assert controller.print_failed is False
+    await controller._print_with_retry(await controller._queue.get())
+
+    assert controller.print_failed is False
+    assert [letter["id"] for letter in controller.unread_letters] == [8]
+
+
+def test_printer_retry_endpoint(setup):
+    client, *_ = setup
+    assert client.post("/printer/retry").json() == {"retried": 0}
+    body = client.get("/status").json()
+    assert body["print_failed"] is False
+    assert body["waiting_letter_count"] == 0

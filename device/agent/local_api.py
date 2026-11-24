@@ -7,6 +7,7 @@
 - GET  /status       연결 상태, 프린터 상태, 안 읽은 편지
 - POST /quick-reply  {"reply": "thanks" | "love" | "miss"}
 - POST /read         "다 읽었어요"
+- POST /printer/retry "종이 넣었어요". 인쇄에 실패한 편지를 다시 인쇄한다
 """
 
 from __future__ import annotations
@@ -40,11 +41,25 @@ class UnreadLetter(BaseModel):
     created_at: str | None
 
 
+class LastQuickReply(BaseModel):
+    reply: Literal["thanks", "love", "miss"]
+    pressed_at: str
+
+
 class StatusResponse(BaseModel):
     device_id: str
     connected: bool
     printer_ok: bool
+    # 마지막 인쇄가 실패했다 (종이 없음 등). 화면에 "종이가 다 떨어졌어요"를 띄운다.
+    print_failed: bool
+    # 인쇄를 기다리는 편지 수
+    waiting_letter_count: int
     unread_letters: list[UnreadLetter]
+    last_quick_reply: LastQuickReply | None
+
+
+class RetryResponse(BaseModel):
+    retried: int
 
 
 def create_local_api(
@@ -71,7 +86,10 @@ def create_local_api(
             device_id=device_id,
             connected=is_connected(),
             printer_ok=controller.printer_ok(),
+            print_failed=controller.print_failed,
+            waiting_letter_count=controller.waiting_letter_count,
             unread_letters=[UnreadLetter(**letter) for letter in controller.unread_letters],
+            last_quick_reply=controller.last_quick_reply,
         )
 
     @app.post("/quick-reply", response_model=PressResponse)
@@ -81,5 +99,9 @@ def create_local_api(
     @app.post("/read", response_model=PressResponse)
     async def read() -> PressResponse:
         return PressResponse(result=await controller.press_read())
+
+    @app.post("/printer/retry", response_model=RetryResponse)
+    async def retry_printer() -> RetryResponse:
+        return RetryResponse(retried=await controller.retry_failed_letters())
 
     return app

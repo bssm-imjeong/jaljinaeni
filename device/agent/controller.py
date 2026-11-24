@@ -14,6 +14,9 @@ new_letter를 받으면:
 - `press_read`: `read`(`source: button`)를 보낸다.
 - 둘 다 3초 안에 다시 누르면 무시하고, 연결이 없으면 모아 뒀다가 다시 붙으면 보낸다 (ws_client.py).
 - 누르면 "편지 있음" 상태(`unread_letters`)를 비운다.
+
+인쇄가 실패하면(종이 없음 등) `print_failed`가 켜지고, 3번 다 실패한 편지는 `failed_letters`에 남는다.
+화면의 "종이 넣었어요"(`retry_failed_letters`)를 누르면 다시 큐에 넣는다.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ import asyncio
 import logging
 import time
 from collections import OrderedDict
+from datetime import datetime, timezone
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -51,6 +55,10 @@ PRESS_QUEUED = "queued"  # 연결이 없어서 모아 뒀다. 다시 붙으면 �
 PRESS_IGNORED = "ignored"  # 3초 안에 또 눌러서 무시했다
 
 
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 async def _no_op_send(event: str, data: dict[str, Any], buffer_if_offline: bool = False) -> bool:
     return False
 
@@ -77,6 +85,12 @@ class MailboxController:
         self._last_press_at: float | None = None
         # 인쇄했지만 아직 안 읽은 편지 (화면 표시용). 에이전트를 다시 켜면 비어 있다.
         self._unread_letters: list[dict[str, Any]] = []
+        # 마지막으로 보낸 버튼 답장 {"reply", "pressed_at"} (화면의 "지난 답장")
+        self._last_quick_reply: dict[str, str] | None = None
+        # 마지막 인쇄 시도가 실패했는지 (화면의 "종이가 다 떨어졌어요")
+        self._print_failed = False
+        # 3번 다 실패해서 멈춘 편지. "종이 넣었어요"를 누르면 다시 인쇄한다.
+        self._failed_letters: OrderedDict[int, dict[str, Any]] = OrderedDict()
 
     def attach_sender(self, send: SendEvent) -> None:
         self._send = send
@@ -131,6 +145,8 @@ class MailboxController:
         for attempt in range(1, self._print_attempts + 1):
             result: PrintResult = await asyncio.to_thread(self._printer.print_image, image)
             if result.ok:
+                self._print_failed = False
+                self._failed_letters.pop(letter_id, None)
                 self._remember_printed(letter_id)
                 self._remember_unread(data)
                 logger.info("printed letter %s", letter_id)
@@ -139,12 +155,14 @@ class MailboxController:
                     await self.on_letter_printed(data)
                 return
 
+            self._print_failed = True
             logger.warning("print attempt %d/%d failed for letter %s: %s",
                            attempt, self._print_attempts, letter_id, result.error_code)
             await self._send("error", {"code": result.error_code, "letter_id": letter_id})
             if attempt < self._print_attempts:
                 await asyncio.sleep(self._retry_delay)
 
+        self._failed_letters[letter_id] = data
         logger.error("giving up letter %s after %d attempts; will retry on reconnect", letter_id, self._print_attempts)
 
     def _remember_printed(self, letter_id: int) -> None:
@@ -169,11 +187,37 @@ class MailboxController:
         """인쇄됐고 아직 안 읽은 편지. 오래된 순서다."""
         return list(self._unread_letters)
 
+    @property
+    def last_quick_reply(self) -> dict[str, str] | None:
+        return dict(self._last_quick_reply) if self._last_quick_reply else None
+
+    @property
+    def print_failed(self) -> bool:
+        return self._print_failed
+
+    @property
+    def waiting_letter_count(self) -> int:
+        """인쇄를 기다리는 편지 수 (큐에 있는 것 + 실패해서 멈춘 것)"""
+        return len(self._waiting_ids) + len(self._failed_letters)
+
+    async def retry_failed_letters(self) -> int:
+        """종이를 넣은 뒤 실패한 편지를 다시 큐에 넣는다. 다시 넣은 개수를 돌려준다."""
+        letters = list(self._failed_letters.values())
+        self._failed_letters.clear()
+        self._print_failed = False
+        for data in letters:
+            await self._enqueue_letter(data)
+        logger.info("retrying %d failed letters", len(letters))
+        return len(letters)
+
     async def press_quick_reply(self, reply: str) -> str:
         """화면의 답장 버튼. PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED 를 돌려준다."""
         if reply not in QUICK_REPLIES:
             raise ValueError(f"unknown quick reply: {reply!r}")
-        return await self._press("quick_reply", {"reply": reply})
+        result = await self._press("quick_reply", {"reply": reply})
+        if result != PRESS_IGNORED:
+            self._last_quick_reply = {"reply": reply, "pressed_at": _utc_now_iso()}
+        return result
 
     async def press_read(self) -> str:
         """화면의 "다 읽었어요" 버튼. PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED 를 돌려준다."""
