@@ -60,11 +60,11 @@ function LetterNotFound() {
 const STATUS_MESSAGES: Record<LetterStatus, { title: string; description: string }> = {
   sent: {
     title: '편지를 보냈어요!',
-    description: '{name}에서 곧 인쇄돼요.\n읽으시면 이 화면에서 알려 드릴게요.',
+    description: '{name}에서 곧 인쇄돼요.\n읽으시면 편지함에서 알려 드릴게요.',
   },
   printed: {
     title: '편지가 도착했어요!',
-    description: '{name}에서 편지를 인쇄했어요.\n읽으시면 이 화면에서 알려 드릴게요.',
+    description: '{name}에서 편지를 인쇄했어요.\n읽으시면 편지함에서 알려 드릴게요.',
   },
   read: {
     title: '편지를 읽으셨어요!',
@@ -95,14 +95,15 @@ function LetterStatus({ letter }: { letter: Letter }) {
       </div>
 
       <div className="mt-8 flex flex-col gap-3">
-        <Button onClick={() => navigate(`/write/${encodeURIComponent(letter.from_device)}`)}>
-          <PenLine size={22} aria-hidden />한 통 더 쓰기
+        {/* 피그마 "02 편지 보냄": 편지함 보기가 주요 버튼, 한 통 더 쓰기가 보조 버튼 */}
+        <Button onClick={() => navigate(`/inbox/${encodeURIComponent(letter.from_device)}`)}>
+          <Inbox size={22} aria-hidden />편지함 보기
         </Button>
         <Button
           variant="secondary"
-          onClick={() => navigate(`/inbox/${encodeURIComponent(letter.from_device)}`)}
+          onClick={() => navigate(`/write/${encodeURIComponent(letter.from_device)}`)}
         >
-          <Inbox size={22} aria-hidden />편지함 보기
+          <PenLine size={22} aria-hidden />한 통 더 쓰기
         </Button>
       </div>
     </PageLayout>

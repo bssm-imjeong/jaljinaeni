@@ -1,25 +1,25 @@
-import { Loader2, MailOpen, MailQuestion, PenLine, WifiOff } from 'lucide-react';
+import { Heart, Loader2, MailOpen, MailQuestion, PenLine, WifiOff } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { getErrorStatus } from '../api/client';
-import type { LetterListItem, LetterStatus } from '../api/types';
+import type { LetterListItem } from '../api/types';
 import { BrandHeader } from '../components/BrandHeader';
 import { Button } from '../components/Button';
+import { FamilyTabs } from '../components/FamilyTabs';
 import { MessageScreen } from '../components/MessageScreen';
 import { PageLayout } from '../components/PageLayout';
 import { useDevice } from '../hooks/useDevice';
 import { useInboxLetters } from '../hooks/useInboxLetters';
+import { ownerOfMailbox } from '../lib/koreanText';
 import { formatKoreanDateLabel, formatKoreanTime, toKoreanDateKey } from '../lib/koreanTime';
 
-/** /inbox/:deviceId 편지함: 이 우체통이 주고받은 편지 타임라인 (docs/SPEC.md F5) */
+/** /inbox/:deviceId 편지함: 이 우체통이 주고받은 편지 타임라인 (피그마 "03 편지함", docs/SPEC.md F5) */
 export function InboxPage() {
   const { deviceId = '' } = useParams();
   const navigate = useNavigate();
   const lettersQuery = useInboxLetters(deviceId);
-  // 우체통 이름은 제목에만 쓴다. 못 불러와도 편지 목록은 보여준다.
+  // 짝 우체통 이름은 제목과 "→ 할머니께"에만 쓴다. 못 불러와도 편지 목록은 보여준다.
   const deviceQuery = useDevice(deviceId);
-
-  const goToWrite = () => navigate(`/write/${encodeURIComponent(deviceId)}`);
 
   if (lettersQuery.isPending) {
     return (
@@ -52,26 +52,29 @@ export function InboxPage() {
 
   const letters = lettersQuery.data.pages.flatMap((page) => page.letters);
   const pairName = deviceQuery.data?.pair?.name;
+  const recipientName = pairName ? ownerOfMailbox(pairName) : null;
 
   return (
     <PageLayout>
       <BrandHeader />
+      <FamilyTabs deviceId={deviceId} />
 
-      <div className="mb-5">
-        <h1 className="text-2xl leading-[1.3] font-extrabold">편지함</h1>
-        {pairName && (
-          <p className="mt-1 text-base text-cocoa-soft">{pairName}과 주고받은 편지예요</p>
-        )}
-      </div>
+      <h1 className="mb-4 text-2xl leading-[1.3] font-extrabold">
+        {pairName ? `${pairName}과 주고받은 편지` : '주고받은 편지'}
+      </h1>
 
       {letters.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 py-12 text-center">
           <MailOpen size={48} className="text-letter-pink" aria-hidden />
           <p className="text-lg font-extrabold">아직 주고받은 편지가 없어요</p>
           <p className="text-base text-cocoa-soft">첫 편지를 보내 보세요</p>
+          <Button className="mt-4" onClick={() => navigate(`/write/${encodeURIComponent(deviceId)}`)}>
+            <PenLine size={22} aria-hidden />
+            편지 쓰기
+          </Button>
         </div>
       ) : (
-        <LetterTimeline letters={letters} />
+        <LetterTimeline letters={letters} recipientName={recipientName} />
       )}
 
       {lettersQuery.hasNextPage && (
@@ -91,20 +94,18 @@ export function InboxPage() {
           )}
         </Button>
       )}
-
-      {/* 목록이 길어도 편지 쓰기 버튼은 화면 아래에 붙어 있게 한다. */}
-      <div className="sticky bottom-0 mt-6 -mx-5 bg-cream px-5 pt-3 pb-2">
-        <Button onClick={goToWrite}>
-          <PenLine size={22} aria-hidden />
-          편지 쓰기
-        </Button>
-      </div>
     </PageLayout>
   );
 }
 
+interface LetterTimelineProps {
+  letters: LetterListItem[];
+  /** 짝 우체통 받는 분 호칭 ("할머니"). 모르면 null */
+  recipientName: string | null;
+}
+
 /** 날짜별로 나눠서 보여준다. 보낸 편지는 오른쪽, 받은 편지는 왼쪽 (docs/DESIGN.md). */
-function LetterTimeline({ letters }: { letters: LetterListItem[] }) {
+function LetterTimeline({ letters, recipientName }: LetterTimelineProps) {
   return (
     <ol className="flex flex-col gap-3" aria-label="주고받은 편지">
       {letters.map((letter, index) => {
@@ -114,8 +115,16 @@ function LetterTimeline({ letters }: { letters: LetterListItem[] }) {
           toKoreanDateKey(previous.created_at) !== toKoreanDateKey(letter.created_at);
         return (
           <li key={letter.id} className="flex flex-col gap-3">
-            {isNewDay && <DateDivider isoTime={letter.created_at} />}
-            <LetterBubble letter={letter} />
+            {isNewDay && (
+              <time dateTime={letter.created_at} className="pt-2 text-[13px] font-bold text-cocoa-soft">
+                {formatKoreanDateLabel(letter.created_at)}
+              </time>
+            )}
+            {letter.type === 'quick' ? (
+              <QuickReplyBubble letter={letter} />
+            ) : (
+              <TextLetterBubble letter={letter} recipientName={recipientName} />
+            )}
           </li>
         );
       })}
@@ -123,90 +132,100 @@ function LetterTimeline({ letters }: { letters: LetterListItem[] }) {
   );
 }
 
-function DateDivider({ isoTime }: { isoTime: string }) {
+// 빠른 답장 문구별 색 (docs/DESIGN.md 빠른 답장 색)
+const QUICK_REPLY_STYLES: Record<string, string> = {
+  고마워: 'border-thanks bg-thanks/40',
+  사랑해: 'border-letter-pink bg-pink-soft',
+  보고싶어: 'border-miss bg-miss/40',
+};
+
+/** 버튼 답장: 답장 색 카드에 문구를 크게 쓴다 (피그마 "할머니 · 답장 버튼 ♥ 사랑해"). */
+function QuickReplyBubble({ letter }: { letter: LetterListItem }) {
+  const isSent = letter.direction === 'sent';
+  const senderName = ownerOfMailbox(letter.sender_name ?? '우체통');
+  const style = QUICK_REPLY_STYLES[letter.content] ?? 'border-letter-pink bg-pink-soft';
+
   return (
-    <div className="flex items-center gap-3 py-1 text-[13px] font-bold text-cocoa-soft">
-      <span aria-hidden className="h-px flex-1 bg-kraft" />
-      <time dateTime={isoTime}>{formatKoreanDateLabel(isoTime)}</time>
-      <span aria-hidden className="h-px flex-1 bg-kraft" />
+    <div className={`flex ${isSent ? 'justify-end pl-12' : 'justify-start pr-12'}`}>
+      <article className={`rounded-card border-2 px-4 py-3 ${style}`}>
+        <p className="text-[13px] leading-[1.4] text-cocoa-soft">{senderName} · 답장 버튼</p>
+        <p className="mt-1 flex items-center gap-1.5 text-2xl leading-[1.3] font-extrabold text-cocoa">
+          {letter.content === '사랑해' && (
+            <Heart size={22} className="fill-postbox-red text-postbox-red" aria-hidden />
+          )}
+          {letter.content}
+        </p>
+        <time dateTime={letter.created_at} className="mt-1 block text-[13px] text-cocoa-soft">
+          {formatKoreanTime(letter.created_at)}
+        </time>
+      </article>
     </div>
   );
 }
 
-// 빠른 답장 문구별 배경색 (docs/DESIGN.md 빠른 답장 색)
-const QUICK_REPLY_BACKGROUNDS: Record<string, string> = {
-  고마워: 'bg-thanks',
-  사랑해: 'bg-love',
-  보고싶어: 'bg-miss',
-};
+interface TextLetterBubbleProps {
+  letter: LetterListItem;
+  recipientName: string | null;
+}
 
-function LetterBubble({ letter }: { letter: LetterListItem }) {
+/** 웹에서 쓴 편지: 흰 종이 카드. 보낸 편지는 눌러서 편지 상태 화면으로 간다. */
+function TextLetterBubble({ letter, recipientName }: TextLetterBubbleProps) {
   const isSent = letter.direction === 'sent';
-  const isQuick = letter.type === 'quick';
-  const senderLabel = isSent ? '보낸 편지' : `${letter.sender_name ?? '알 수 없음'}님의 편지`;
+  const senderName = letter.sender_name ?? '알 수 없음';
+  const heading = isSent && recipientName ? `${senderName} → ${recipientName}께` : senderName;
 
-  const bubbleClassName = isQuick
-    ? `${QUICK_REPLY_BACKGROUNDS[letter.content] ?? 'bg-pink-soft'} border-transparent`
-    : 'border-kraft bg-paper';
-
-  const body = (
-    <article
-      className={`rounded-card border-2 px-4 py-3 ${bubbleClassName} ${isSent ? 'rounded-br-sm' : 'rounded-bl-sm'}`}
-    >
-      <p className="text-[13px] leading-[1.4] font-bold text-cocoa-soft">
-        {isQuick ? `${letter.sender_name ?? '우체통'} 버튼 답장` : senderLabel}
-      </p>
-      {isQuick ? (
-        <p className="mt-1 font-display text-[28px] leading-[1.3]">{letter.content}</p>
-      ) : (
-        <p className="mt-1 text-base leading-[1.6] break-words whitespace-pre-line">{letter.content}</p>
-      )}
+  const card = (
+    <article className="rounded-card border-2 border-kraft bg-paper px-4 py-3 text-left">
+      <p className="text-[13px] leading-[1.4] text-cocoa-soft">{heading}</p>
+      <p className="mt-1 text-base leading-[1.6] break-words whitespace-pre-line">{letter.content}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <time dateTime={letter.created_at} className="mr-1 text-[13px] text-cocoa-soft">
+          {formatKoreanTime(letter.created_at)}
+        </time>
+        {/* 받은 편지는 내가 읽는 쪽이라 상태 배지를 붙이지 않는다. */}
+        {isSent && <SentStatusBadges letter={letter} />}
+      </div>
     </article>
   );
 
   return (
-    <div className={`flex flex-col gap-1.5 ${isSent ? 'items-end pl-10' : 'items-start pr-10'}`}>
-      {/* 보낸 편지는 눌러서 편지 상태 화면으로 간다. */}
+    <div className={`flex ${isSent ? 'justify-end pl-12' : 'justify-start pr-12'}`}>
       {isSent ? (
         <Link
           to={`/letters/${letter.id}`}
           aria-label={`보낸 편지 상태 보기: ${letter.content}`}
           className="block max-w-full rounded-card focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-letter-pink"
         >
-          {body}
+          {card}
         </Link>
       ) : (
-        <div className="max-w-full">{body}</div>
+        <div className="max-w-full">{card}</div>
       )}
-      <div className="flex items-center gap-2">
-        <time dateTime={letter.created_at} className="text-[13px] text-cocoa-soft">
-          {formatKoreanTime(letter.created_at)}
-        </time>
-        <StatusBadge status={letter.status} readAt={letter.read_at} />
-      </div>
     </div>
   );
 }
 
-/** 상태 배지: 보냈어요(회갈색), 도착했어요(핑크), 읽었어요(핑크 채움 + 시각) (docs/DESIGN.md) */
-function StatusBadge({ status, readAt }: { status: LetterStatus; readAt: string | null }) {
-  if (status === 'read') {
-    return (
-      <span className="rounded-full bg-letter-pink px-2.5 py-0.5 text-[13px] font-bold text-cocoa">
-        읽었어요{readAt && ` · ${formatKoreanTime(readAt)}`}
-      </span>
-    );
-  }
-  if (status === 'printed') {
-    return (
-      <span className="rounded-full border border-letter-pink px-2.5 py-0.5 text-[13px] font-bold text-cocoa">
-        도착했어요
-      </span>
-    );
+/** 보낸 편지 배지 (피그마 "03 편지함"): 대기 중 / 인쇄됨 + 안 읽음 / 인쇄됨 + 읽음 ✓ */
+function SentStatusBadges({ letter }: { letter: LetterListItem }) {
+  if (letter.status === 'sent') {
+    return <Badge className="bg-kraft">대기 중</Badge>;
   }
   return (
-    <span className="rounded-full bg-kraft px-2.5 py-0.5 text-[13px] font-bold text-cocoa-soft">
-      보냈어요
+    <>
+      <Badge className="bg-miss/60">인쇄됨</Badge>
+      {letter.status === 'read' ? (
+        <Badge className="bg-sage/60">읽음 ✓</Badge>
+      ) : (
+        <Badge className="bg-thanks/60">안 읽음</Badge>
+      )}
+    </>
+  );
+}
+
+function Badge({ className, children }: { className: string; children: string }) {
+  return (
+    <span className={`rounded-full px-2.5 py-0.5 text-[13px] font-bold text-cocoa ${className}`}>
+      {children}
     </span>
   );
 }
