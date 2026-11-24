@@ -6,6 +6,7 @@ import { MessageScreen } from './components/MessageScreen';
 import { InboxPage } from './pages/InboxPage';
 import { LetterStatusPage } from './pages/LetterStatusPage';
 import { MailboxPage } from './pages/MailboxPage';
+import { StatusPage } from './pages/StatusPage';
 import { WritePage } from './pages/WritePage';
 
 const queryClient = new QueryClient();
@@ -18,6 +19,7 @@ function App() {
           <Route path="/write/:deviceId" element={<WritePage />} />
           <Route path="/letters/:letterId" element={<LetterStatusPage />} />
           <Route path="/inbox/:deviceId" element={<InboxPage />} />
+          <Route path="/status/:deviceId" element={<StatusPage />} />
           {/* 우체통 파이 키오스크 화면 (device/kiosk) */}
           <Route path="/device/:deviceId" element={<MailboxPage />} />
           <Route

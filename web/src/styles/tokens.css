@@ -11,9 +11,11 @@
   --color-cocoa-soft: #8c7064; /* Latte: 보조 텍스트, 설명, 캡션 */
   --color-kraft: #efdcc6; /* Kraft: 보조 배경, 구분선, 봉투 */
   --color-sage: #9cc5a1; /* Sage: 상태, 읽음, 연결됨 */
+  --color-sage-deep: #4c8a55; /* Sage 위 글자, 연결됨 점 (Sage는 글자로 쓰기엔 옅다) */
 
   /* 빠른 답장 색 */
   --color-thanks: #ffd873; /* Butter: "고마워" */
+  --color-butter-deep: #a07a14; /* Butter 위 글자: 안 읽음 경고 */
   --color-love: #f4a3b4; /* Letter Pink: "사랑해" */
   --color-miss: #a9cfef; /* Sky: "보고싶어" */
 
