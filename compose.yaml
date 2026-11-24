@@ -39,6 +39,11 @@ services:
     env_file:
       - ./server/.env
 
+    # DB(PostgreSQL)를 같은 컴퓨터에 직접 설치했을 때 컨테이너에서 host.docker.internal 로 접속한다.
+    # macOS Docker Desktop은 원래 되고, Linux(라즈베리파이)는 이 설정이 있어야 된다.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
     expose:
       - "8000"
 

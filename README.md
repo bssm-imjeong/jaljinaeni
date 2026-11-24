@@ -122,6 +122,18 @@ cp server/.env.example server/.env
 
 `server/.env`는 Git에 올리지 않는다.
 
+DB를 도커를 띄우는 컴퓨터(예: 라즈베리파이)에 직접 설치했다면 `DATABASE_URL`의 호스트를 `localhost`가 아니라 `host.docker.internal`로 쓴다.
+컨테이너 안의 `localhost`는 컨테이너 자신이다. PostgreSQL은 도커 네트워크에서 오는 접속을 받도록 설정한다.
+
+```bash
+# postgresql.conf
+listen_addresses = '*'
+# pg_hba.conf (도커 네트워크 대역만 허용)
+host jaljinaeni jaljinaeni 172.16.0.0/12 scram-sha-256
+```
+
+처음 한 번은 우체통 데이터를 넣는다: `docker compose exec api python seed.py`
+
 ### 2. 배포 / 업데이트
 
 ```bash
