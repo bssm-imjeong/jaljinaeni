@@ -53,10 +53,25 @@ async def handle_printed(device_id: str, data: dict[str, Any]) -> None:
         delivery.mark_printed(db, device_id, letter_id)
 
 
+# read 이벤트의 source: 종이를 꺼낸 걸 센서가 알아챘는지, 어르신이 버튼을 눌렀는지
+READ_SOURCES = ("sensor", "button")
+
+
+async def handle_read(device_id: str, data: dict[str, Any]) -> None:
+    source = data.get("source")
+    if source not in READ_SOURCES:
+        # source가 이상해도 어르신이 편지를 꺼낸 건 맞으니 읽음 처리는 한다.
+        logger.warning("device %s sent read with unknown source %r", device_id, source)
+    with SessionLocal() as db:
+        read_letters = delivery.mark_received_letters_read(db, device_id)
+    logger.info("device %s read (source=%s, letters=%d)", device_id, source, len(read_letters))
+
+
 EVENT_HANDLERS: dict[str, EventHandler] = {
     "hello": handle_hello,
     "heartbeat": handle_heartbeat,
     "printed": handle_printed,
+    "read": handle_read,
 }
 
 

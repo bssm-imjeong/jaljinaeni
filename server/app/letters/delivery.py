@@ -1,9 +1,11 @@
-"""편지를 우체통으로 보내고(new_letter), 인쇄 완료(printed)를 기록한다.
+"""편지를 우체통으로 보내고(new_letter), 인쇄 완료(printed)와 읽음(read)을 기록한다.
 
 - 편지가 저장되면 `deliver_letter`로 바로 보낸다. 연결이 없으면 그냥 두고,
 - 우체통이 다시 붙어 `hello`를 보내면 `resend_unprinted_letters`로 안 인쇄된 편지를 오래된 순서로 다시 보낸다.
 - 우체통은 인쇄가 끝나면 `printed`를 보내고, 그때 `printed_at`을 채운다.
   `printed_at`이 비어 있는 동안은 재연결 때마다 다시 보내진다.
+- 어르신이 종이를 꺼내거나(센서) 버튼을 누르면 우체통이 `read`를 보내고,
+  `mark_received_letters_read`로 인쇄됐지만 안 읽은 편지를 모두 읽음으로 바꾼다.
 """
 
 import logging
@@ -72,3 +74,28 @@ def mark_printed(db: Session, device_id: str, letter_id: int) -> bool:
         db.commit()
         logger.info("letter %s printed on device %s", letter_id, device_id)
     return True
+
+
+def mark_received_letters_read(db: Session, device_id: str) -> list[Letter]:
+    """이 우체통이 받은 편지 중 인쇄됐고 아직 안 읽은 편지를 모두 읽음으로 바꾼다.
+
+    우체통은 어떤 편지를 읽었는지 모르고 "종이를 꺼냈다"만 알기 때문에 한 통씩이 아니라 한꺼번에 처리한다.
+    아직 인쇄되지 않은 편지는 종이로 나온 적이 없으므로 건드리지 않는다.
+    빠른 답장(quick_reply)을 받을 때도 같은 읽음 처리를 한다 (docs/API.md).
+    읽음으로 바꾼 편지 목록을 돌려준다. 없으면 빈 목록이다.
+    """
+    statement = select(Letter).where(
+        Letter.to_device == device_id,
+        Letter.printed_at.is_not(None),
+        Letter.read_at.is_(None),
+    )
+    letters = list(db.scalars(statement))
+    if not letters:
+        return []
+
+    read_at = utc_now()
+    for letter in letters:
+        letter.read_at = read_at
+    db.commit()
+    logger.info("marked %d letters read on device %s", len(letters), device_id)
+    return letters

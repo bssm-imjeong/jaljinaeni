@@ -176,7 +176,7 @@ Response `200`
 
 - `hello`: 이 우체통 앞으로 온 편지 중 `printed_at`이 없는 것을 오래된 순서로 `new_letter`로 보낸다.
 - `printed`: 해당 편지의 `printed_at`을 채운다.
-- `read`: 이 우체통이 받은 편지 중 인쇄됐고 안 읽은 것을 모두 읽음으로 바꾼다.
+- `read`: 이 우체통이 받은 편지 중 인쇄됐고 안 읽은 것을 모두 읽음(`read_at`)으로 바꾼다. 인쇄 전 편지와 이미 읽은 편지는 그대로 둔다. `source`는 로그에만 남기고 DB에는 저장하지 않는다. `source`가 `sensor`, `button`이 아니어도 읽음 처리는 한다.
 - `quick_reply`: `quick` 편지를 만들어 저장하고 짝 우체통에 `new_letter`로 보낸다. 그리고 `read`와 같은 읽음 처리를 한다.
 - `error`: 로그에 남긴다. `printed_at`은 채우지 않아서 다음 `hello` 때 다시 보내진다.
 
