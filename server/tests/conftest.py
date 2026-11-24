@@ -8,6 +8,7 @@ _db_dir = tempfile.mkdtemp(prefix="jaljinaeni-test-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_db_dir) / 'test.db'}"
 # 알림 검사는 테스트에서 직접 부른다. 백그라운드 검사가 끼어들지 않게 끈다.
 os.environ["ALERT_CHECK_SECONDS"] = "0"
+os.environ["ADMIN_TOKEN"] = "test-admin-token"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

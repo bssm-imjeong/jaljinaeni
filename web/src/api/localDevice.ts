@@ -30,6 +30,10 @@ export interface LocalStatus {
   printer_ok: boolean;
   /** 마지막 인쇄가 실패했다 (종이 없음 등) */
   print_failed: boolean;
+  /** 마지막 실패 이유: render_failed(편지를 이미지로 못 만듦) / paper_out / printer_offline / print_failed */
+  print_error_code: string | null;
+  /** 3번 다 실패해서 멈춘 편지 수. 0보다 크면 버튼을 눌러야 다시 인쇄한다 */
+  gave_up_letter_count: number;
   /** 인쇄를 기다리는 편지 수 */
   waiting_letter_count: number;
   unread_letters: UnreadLetter[];

@@ -91,3 +91,17 @@ devices.pair_id ── devices.id (서로를 가리킴)
 mailbox-a  할머니 우체통    pair: mailbox-b
 mailbox-b  가족 우체통      pair: mailbox-a
 ```
+
+## device_errors
+
+우체통이 3번 다시 해도 안 돼서 포기한 오류 (WebSocket `error`의 `gave_up: true`). 관리자 페이지(`/admin`)에서 본다.
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `id` | int PK | |
+| `device_id` | FK devices | 오류가 난 우체통 |
+| `letter_id` | FK letters, NULL | 그 우체통이 받은 편지일 때만 연결 |
+| `code` | varchar(30) | `render_failed`, `paper_out`, `printer_offline`, `print_failed` |
+| `detail` | text, NULL | 예외 이름과 메시지 (최대 1000자). 편지 본문은 넣지 않는다 |
+| `attempts` | int, NULL | 몇 번째 시도에서 포기했는지 |
+| `created_at` | timestamptz | |

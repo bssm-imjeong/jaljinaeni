@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { MailQuestion } from 'lucide-react';
 
 import { MessageScreen } from './components/MessageScreen';
+import { AdminPage } from './pages/AdminPage';
 import { LetterStatusPage } from './pages/LetterStatusPage';
 import { MailboxPage } from './pages/MailboxPage';
 import { WritePage } from './pages/WritePage';
@@ -18,6 +19,8 @@ function App() {
           <Route path="/letters/:letterId" element={<LetterStatusPage />} />
           {/* 우체통 파이 키오스크 화면 (device/kiosk) */}
           <Route path="/device/:deviceId" element={<MailboxPage />} />
+          {/* 관리자: 우체통 오류 목록 (서버 ADMIN_TOKEN 필요) */}
+          <Route path="/admin" element={<AdminPage />} />
           <Route
             path="*"
             element={

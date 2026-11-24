@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
+from app.admin import service as admin_service
 from app.core.database import SessionLocal
 from app.devices import service as device_service
 from app.devices.connection_manager import connection_manager
@@ -94,12 +95,34 @@ async def handle_quick_reply(device_id: str, data: dict[str, Any]) -> None:
         await delivery.deliver_letter(letter)
 
 
+async def handle_error(device_id: str, data: dict[str, Any]) -> None:
+    """인쇄 실패 등. 우체통이 3번 다시 해도 안 돼서 포기했으면(gave_up) 관리자 페이지용으로 저장한다.
+
+    printed_at은 채우지 않으므로 다음 hello 때 다시 보내진다.
+    """
+    gave_up = data.get("gave_up") is True
+    logger.warning(
+        "device %s error %s (letter=%s, attempts=%s, gave_up=%s)",
+        device_id,
+        data.get("code"),
+        data.get("letter_id"),
+        data.get("attempts"),
+        gave_up,
+    )
+    if not gave_up:
+        return
+    with SessionLocal() as db:
+        device_error = admin_service.record_device_error(db, device_id, data)
+    logger.error("saved device error %s from device %s", device_error.id, device_id)
+
+
 EVENT_HANDLERS: dict[str, EventHandler] = {
     "hello": handle_hello,
     "heartbeat": handle_heartbeat,
     "printed": handle_printed,
     "read": handle_read,
     "quick_reply": handle_quick_reply,
+    "error": handle_error,
 }
 
 
