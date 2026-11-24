@@ -50,6 +50,35 @@ services:
     networks:
       - jaljinaeni-network
 
+  # ========================================
+  # Cloudflare Tunnel (외부 공개)
+  # 켜기: docker compose --profile tunnel up -d
+  # 루트 .env 의 CLOUDFLARE_TUNNEL_TOKEN 을 쓴다 (.env.example 참고).
+  # 대시보드 Public Hostname 의 Service 는 http://web:80 으로 둔다.
+  # ========================================
+
+  tunnel:
+    container_name: jaljinaeni-tunnel
+
+    image: cloudflare/cloudflared:latest
+
+    profiles:
+      - tunnel
+
+    restart: unless-stopped
+
+    command: tunnel --no-autoupdate run
+
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+
+    depends_on:
+      web:
+        condition: service_started
+
+    networks:
+      - jaljinaeni-network
+
 networks:
   jaljinaeni-network:
     driver: bridge

@@ -140,6 +140,24 @@ host jaljinaeni jaljinaeni 172.16.0.0/12 scram-sha-256
 git pull origin main && docker compose up -d --build
 ```
 
+### 외부 공개 (Cloudflare Tunnel)
+
+공유기 포트포워딩 없이 `https://도메인`으로 연다. 터널도 compose 안의 `tunnel` 컨테이너로 띄운다.
+
+1. Cloudflare 대시보드 → Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared)
+2. 설치 화면의 명령에서 `eyJ...` 토큰만 복사해 루트 `.env`에 넣는다
+
+   ```bash
+   cp .env.example .env
+   # CLOUDFLARE_TUNNEL_TOKEN=eyJ...
+   ```
+
+3. 터널의 Public Hostname 추가: Service `HTTP`, URL `web:80` (컨테이너 이름이라 `localhost`가 아니다)
+4. 실행: `docker compose --profile tunnel up -d`
+
+`--profile tunnel` 없이 `docker compose up -d`를 하면 터널 없이 web, api만 뜬다.
+업데이트할 때도 `docker compose --profile tunnel up -d --build`로 띄운다.
+
 ### 3. 확인
 
 ```bash
