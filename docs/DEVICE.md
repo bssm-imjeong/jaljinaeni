@@ -224,9 +224,10 @@ MOCK_HARDWARE=0
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/` | 살아 있는지. `{"ok": true, "device_id": "mailbox-a"}` |
-| GET | `/status` | `connected`(서버 연결), `printer_ok`, `unread_letters`(인쇄했고 안 읽은 편지, 오래된 순) |
+| GET | `/status` | `connected`(서버 연결), `printer_ok`, `print_failed`(마지막 인쇄 실패), `waiting_letter_count`(인쇄 기다리는 편지 수), `unread_letters`(인쇄했고 안 읽은 편지, 오래된 순), `last_quick_reply`(마지막 버튼 답장 `{reply, pressed_at}`) |
 | POST | `/quick-reply` | `{"reply": "thanks" \| "love" \| "miss"}` → 서버에 `quick_reply` |
 | POST | `/read` | "다 읽었어요" → 서버에 `read` (`source: button`) |
+| POST | `/printer/retry` | "종이 넣었어요" → 3번 실패해서 멈춘 편지를 다시 인쇄. `{"retried": 1}` |
 
 - 버튼 응답은 `{"result": "sent" | "queued" | "ignored"}`. `queued`는 연결이 없어 모아 둔 것(최대 10개), `ignored`는 3초 안에 또 누른 것이다.
 - 답장이나 읽음을 누르면 `unread_letters`가 비워진다. 서버도 그 우체통이 받은 편지를 모두 읽음으로 바꾼다.
