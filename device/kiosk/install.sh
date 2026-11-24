@@ -2,14 +2,14 @@
 # 잘지내니 우체통 키오스크 한 번에 설치 (Raspberry Pi 4 + Ubuntu 24.04 Server)
 # 이 파일 하나만 파이에 복사해서 실행하면 된다. sudo 없이 키오스크 사용자(ubuntu)로:
 #   bash install.sh <DEVICE_ID> [WEB_URL]
-#   예) bash install.sh mailbox-a                         (같은 파이에서 도커로 띄운 웹, http://localhost:18080)
-#       bash install.sh mailbox-b https://jal.imjemin.co.kr  (다른 집 파이)
+#   예) bash install.sh mailbox-a                          (웹 주소 기본값: https://jal.imjemin.co.kr)
+#       bash install.sh mailbox-a http://localhost:18080   (서버와 같은 파이에서 띄울 때)
 #   화면 방향 기본은 세로(left). 가로: ROTATE=normal bash install.sh mailbox-a  (normal|left|right|inverted)
 # 다시 실행해도 된다 (설정 덮어쓰기).
 set -euo pipefail
 
 DEVICE_ID="${1:-}"
-WEB_URL="${2:-http://localhost:18080}"
+WEB_URL="${2:-https://jal.imjemin.co.kr}"
 LOCAL_API_URL="${LOCAL_API_URL:-http://localhost:8765}"
 ROTATE="${ROTATE:-left}"
 
