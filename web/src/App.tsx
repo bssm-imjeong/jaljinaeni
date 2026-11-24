@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { MailQuestion } from 'lucide-react';
 
 import { MessageScreen } from './components/MessageScreen';
+import { InboxPage } from './pages/InboxPage';
 import { LetterStatusPage } from './pages/LetterStatusPage';
 import { MailboxPage } from './pages/MailboxPage';
 import { WritePage } from './pages/WritePage';
@@ -16,6 +17,7 @@ function App() {
         <Routes>
           <Route path="/write/:deviceId" element={<WritePage />} />
           <Route path="/letters/:letterId" element={<LetterStatusPage />} />
+          <Route path="/inbox/:deviceId" element={<InboxPage />} />
           {/* 우체통 파이 키오스크 화면 (device/kiosk) */}
           <Route path="/device/:deviceId" element={<MailboxPage />} />
           <Route

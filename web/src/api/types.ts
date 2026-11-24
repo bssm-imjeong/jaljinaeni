@@ -16,6 +16,17 @@ export interface Letter {
   read_at: string | null;
 }
 
+export type LetterDirection = 'sent' | 'received';
+
+/** 편지함 항목: 조회한 우체통 기준으로 보낸 편지인지 받은 편지인지가 붙는다. */
+export interface LetterListItem extends Letter {
+  direction: LetterDirection;
+}
+
+export interface LetterListResponse {
+  letters: LetterListItem[];
+}
+
 export interface PairDevice {
   id: string;
   name: string;
