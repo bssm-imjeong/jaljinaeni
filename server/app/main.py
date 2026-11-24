@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.admin.router import router as admin_router
 from app.alerts.scheduler import run_alert_scheduler
 from app.core.config import settings
 from app.core.database import init_db
@@ -43,6 +44,7 @@ app.add_middleware(
 app.include_router(device_websocket_router)
 app.include_router(letters_router)
 app.include_router(devices_router)
+app.include_router(admin_router)
 
 
 @app.get("/")

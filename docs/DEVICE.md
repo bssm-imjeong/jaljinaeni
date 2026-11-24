@@ -215,3 +215,23 @@ MOCK_HARDWARE=0
 - 파이 4는 5V 3A 어댑터를 쓴다.
 - 프린터는 배터리가 들어 있고 파이 USB로 충전하면서 쓴다.
 - 인쇄할 때 파이가 재부팅되거나 저전압 경고가 뜨면 프린터 충전만 별도 충전기로 옮긴다.
+
+## 11. 로컬 API (키오스크 화면)
+
+우체통 화면(웹 `/device/{device_id}?local=http://localhost:8765`)이 버튼을 누르면 부르는 API다.
+에이전트 안에서 같이 돈다 (`agent/local_api.py`). `127.0.0.1:8765`에서만 열려서 다른 기기는 부를 수 없다.
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/` | 살아 있는지. `{"ok": true, "device_id": "mailbox-a"}` |
+| GET | `/status` | `connected`(서버 연결), `printer_ok`, `print_failed`(마지막 인쇄 실패), `waiting_letter_count`(인쇄 기다리는 편지 수), `unread_letters`(인쇄했고 안 읽은 편지, 오래된 순), `last_quick_reply`(마지막 버튼 답장 `{reply, pressed_at}`) |
+| POST | `/quick-reply` | `{"reply": "thanks" \| "love" \| "miss"}` → 서버에 `quick_reply` |
+| POST | `/read` | "다 읽었어요" → 서버에 `read` (`source: button`) |
+| POST | `/printer/retry` | "종이 넣었어요" → 3번 실패해서 멈춘 편지를 다시 인쇄. `{"retried": 1}` |
+
+- 버튼 응답은 `{"result": "sent" | "queued" | "ignored"}`. `queued`는 연결이 없어 모아 둔 것(최대 10개), `ignored`는 3초 안에 또 누른 것이다.
+- 답장이나 읽음을 누르면 `unread_letters`가 비워진다. 서버도 그 우체통이 받은 편지를 모두 읽음으로 바꾼다.
+- `unread_letters`는 에이전트 메모리에만 있다. 에이전트를 다시 켜면 비어 있다.
+- 화면이 2~3초마다 `/status`를 불러서 "편지가 왔어요" 화면을 띄운다.
+- CORS: `LOCAL_API_ALLOWED_ORIGINS`(기본 `https://jal.imjemin.co.kr`, `http://localhost:18080`, `http://localhost:5173`)에서 온 요청만 응답을 읽을 수 있다.
+- Chrome 142부터 공개 사이트가 localhost를 부르면 허용 팝업이 뜬다. `device/kiosk/install.sh`가 Chromium 정책 `LocalNetworkAccessAllowedForUrls`로 화면 주소를 미리 허용한다.

@@ -8,8 +8,11 @@ from __future__ import annotations
 import asyncio
 import logging
 
+import uvicorn
+
 from agent.config import DEVICE_DIR, Config, load_config
 from agent.controller import MailboxController
+from agent.local_api import create_local_api
 from agent.printer import EscposPrinter, MockPrinter, Printer
 from agent.ws_client import ServerConnection
 
@@ -38,7 +41,28 @@ async def main() -> None:
     )
     controller.attach_sender(connection.send)
 
-    await asyncio.gather(connection.run_forever(), controller.run_print_worker())
+    local_api = create_local_api(
+        controller,
+        device_id=config.device_id,
+        is_connected=connection.connected.is_set,
+        allowed_origins=config.local_api_allowed_origins,
+    )
+    local_api_server = uvicorn.Server(
+        uvicorn.Config(
+            local_api,
+            host=config.local_api_host,
+            port=config.local_api_port,
+            log_level="warning",
+            access_log=False,
+        )
+    )
+    logger.info("local api on http://%s:%d", config.local_api_host, config.local_api_port)
+
+    await asyncio.gather(
+        connection.run_forever(),
+        controller.run_print_worker(),
+        local_api_server.serve(),
+    )
 
 
 if __name__ == "__main__":

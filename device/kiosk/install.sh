@@ -2,14 +2,14 @@
 # 잘지내니 우체통 키오스크 한 번에 설치 (Raspberry Pi 4 + Ubuntu 24.04 Server)
 # 이 파일 하나만 파이에 복사해서 실행하면 된다. sudo 없이 키오스크 사용자(ubuntu)로:
 #   bash install.sh <DEVICE_ID> [WEB_URL]
-#   예) bash install.sh mailbox-a                         (같은 파이에서 도커로 띄운 웹, http://localhost:18080)
-#       bash install.sh mailbox-b https://jal.imjemin.co.kr  (다른 집 파이)
+#   예) bash install.sh mailbox-a                          (웹 주소 기본값: https://jal.imjemin.co.kr)
+#       bash install.sh mailbox-a http://localhost:18080   (서버와 같은 파이에서 띄울 때)
 #   화면 방향 기본은 세로(left). 가로: ROTATE=normal bash install.sh mailbox-a  (normal|left|right|inverted)
 # 다시 실행해도 된다 (설정 덮어쓰기).
 set -euo pipefail
 
 DEVICE_ID="${1:-}"
-WEB_URL="${2:-http://localhost:18080}"
+WEB_URL="${2:-https://jal.imjemin.co.kr}"
 LOCAL_API_URL="${LOCAL_API_URL:-http://localhost:8765}"
 ROTATE="${ROTATE:-left}"
 
@@ -28,8 +28,25 @@ mkdir -p "$KIOSK_DIR"
 echo "[1/6] 패키지 설치"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  xserver-xorg xinit openbox unclutter x11-xserver-utils xinput curl fonts-noto-cjk
+  xserver-xorg xinit openbox unclutter x11-xserver-utils xinput curl fonts-noto-cjk fonts-nanum
 snap list chromium >/dev/null 2>&1 || sudo snap install chromium
+
+# Chrome 142부터 공개 사이트가 localhost(에이전트 로컬 API)를 부르면 "로컬 네트워크 접근" 허용 팝업이 뜬다.
+# 키오스크에서는 누를 사람이 없으므로 화면 주소에 미리 허용해 둔다. 확인: chrome://policy
+WEB_ORIGIN="$(printf '%s' "$WEB_URL" | sed -E 's#^(https?://[^/]+).*#\1#')"
+for POLICY_DIR in /etc/chromium-browser/policies/managed /etc/chromium/policies/managed; do
+  sudo mkdir -p "$POLICY_DIR"
+  printf '{\n  "LocalNetworkAccessAllowedForUrls": ["%s"]\n}\n' "$WEB_ORIGIN" | sudo tee "$POLICY_DIR/jaljinaeni.json" >/dev/null
+done
+
+# 편지 인쇄용 폰트 (Jua, Gothic A1). 없으면 에이전트가 편지를 이미지로 못 만든다.
+# 받지 못해도 위에서 설치한 나눔고딕(fonts-nanum)으로 대신 인쇄한다.
+FONT_SCRIPT="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)/scripts/download_fonts.sh"
+if [ -f "$FONT_SCRIPT" ]; then
+  bash "$FONT_SCRIPT" || echo "인쇄용 폰트를 받지 못했어요. 나눔고딕으로 대신 인쇄합니다." >&2
+else
+  echo "scripts/download_fonts.sh 가 없어서 나눔고딕으로 인쇄합니다 (레포 안에서 실행하면 받아요)." >&2
+fi
 
 echo "[2/6] $KIOSK_DIR/kiosk.env"
 cat > "$KIOSK_DIR/kiosk.env" <<ENV
