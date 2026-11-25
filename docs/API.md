@@ -218,4 +218,42 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 ## 확인이 필요한 것
 
 - 노션 API 명세서에 넣어 둔 이벤트 7개와 이름이나 data가 다르면 한쪽으로 맞춘다.
-- 우체통 인증은 넣지 않았다. 외부에 공개된 서버라서 걱정되면 WebSocket 접속 때 `?token=` 값을 확인하는 정도만 추가한다.
+- 우체통 인증은 아래 "바뀔 API"의 장치 토큰으로 넣는다 (SPEC F8).
+
+## 바뀔 API (SPEC F0·F8·F9·F10, 아직 구현 전)
+
+[SPEC](SPEC.md) 2026-11-25 변경(구글 로그인, 우체통 등록, 손글씨)에 따라 바뀐다. 자세한 이유는 [PLAN-LOGIN-HANDWRITING.md](PLAN-LOGIN-HANDWRITING.md).
+**구현하는 PR에서 위 본문으로 옮기고 이 절에서 지운다.**
+
+### REST
+
+| 메서드 | 경로 | 설명 | 권한 |
+|---|---|---|---|
+| POST | `/api/auth/google` | 구글 ID 토큰 `{credential}`을 검증하고 세션 쿠키 발급 | 누구나 |
+| GET | `/api/auth/me` | 로그인한 사용자와 등록한 우체통 목록 | 로그인 |
+| POST | `/api/auth/logout` | 로그아웃 (쿠키 삭제) | 로그인 |
+| POST | `/api/devices/join` | `{code}`로 우체통 등록. 틀린 코드는 404 | 로그인 |
+| POST | `/api/devices/{id}/letters` | 편지 보내기. **`sender_name` 없음**(계정 이름 사용) | 그 우체통 가족 |
+| GET | `/api/devices/{id}/letters` | 편지함 | 그 우체통 가족 |
+| GET | `/api/devices/{id}` | 우체통 상태와 안부 알림 | 그 우체통 가족 |
+| GET | `/api/letters/{id}` | 편지 하나와 상태 | 그 우체통 가족 |
+| GET | `/api/letters/{id}/image` | 손글씨 PNG | 그 우체통 가족 |
+| POST | `/api/letters/{id}/read` | 어르신 편지(`quick`, `handwriting`)를 가족이 읽음 | 그 우체통 가족 |
+| GET | `/api/admin/devices` | 우체통, 연결 상태, 가족 목록 | 관리자 |
+| POST | `/api/admin/devices/{id}/join-code` | 등록 코드 재발급 | 관리자 |
+| DELETE | `/api/admin/devices/{id}/members/{user_id}` | 가족 빼기 | 관리자 |
+| GET | `/api/admin/device-errors` | 우체통 오류 (`ADMIN_TOKEN` → 구글 로그인) | 관리자 |
+
+- 로그인 안 함: 401, 그 우체통 가족이 아님: 403, 관리자 아님: 403
+- 세션은 서버가 서명한 httpOnly, Secure, SameSite=Lax 쿠키
+- Letter 객체에 `from_user`(`{id, name}`, 가족이 보낸 편지만), `has_image`(손글씨) 추가. `type`에 `handwriting` 추가
+
+### WebSocket
+
+- 접속: `/ws/device/{device_id}?token={DEVICE_TOKEN}`. 토큰이 `devices.token_hash`와 다르면 코드 4401로 끊는다.
+- `handwritten_letter` (우체통 → 서버) 추가: `{ "image": "<PNG base64>", "width": 600, "height": 1024, "resident": "할머니" }`. 최대 500KB. 넘거나 PNG가 아니면 저장하지 않고 로그만 남긴다 (이미지 내용은 로그에 넣지 않는다).
+- `quick_reply`: 짝 우체통 대신 그 우체통에 등록한 가족 웹 편지함에 남긴다 (짝 우체통이 연결돼 있으면 거기서도 인쇄).
+
+### 환경 변수 (server/.env)
+
+`GOOGLE_CLIENT_ID`, `SESSION_SECRET`, `ADMIN_EMAILS`(쉼표로 구분). 의존성 추가: `google-auth`, `itsdangerous` (버전은 구현 PR에서 고정).

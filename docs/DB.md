@@ -105,3 +105,19 @@ mailbox-b  가족 우체통      pair: mailbox-a
 | `detail` | text, NULL | 예외 이름과 메시지 (최대 1000자). 편지 본문은 넣지 않는다 |
 | `attempts` | int, NULL | 몇 번째 시도에서 포기했는지 |
 | `created_at` | timestamptz | |
+
+## 바뀔 테이블 (SPEC F0·F8·F9, 아직 구현 전)
+
+[SPEC](SPEC.md) 2026-11-25 변경에 따른 설계다. **구현하는 PR에서 위 본문으로 옮기고 이 절에서 지운다.**
+운영 DB에 데이터가 있으므로 `create_all`이 아니라 Alembic 마이그레이션으로 추가한다.
+
+| 테이블 | 변경 | 컬럼 |
+|---|---|---|
+| `users` | 새로 | `id` int PK, `google_sub` text 고유, `email` text, `name` text, `picture_url` text NULL, `created_at`, `last_login_at` |
+| `device_members` | 새로 | `device_id` FK devices, `user_id` FK users, `joined_at`. PK (`device_id`, `user_id`) |
+| `devices` | 추가 | `join_code` text 고유 (32자 이상 무작위), `token_hash` text NULL (장치 토큰 SHA-256). `pair_id`는 남기되 쓰지 않는다 |
+| `letters` | 추가·변경 | `from_user_id` FK users NULL (가족이 보낸 편지), `type`에 `handwriting`, `image_path` 사용 (손글씨 PNG). 우체통 → 가족 편지는 `from_device`만 있고 `to_device`는 NULL |
+
+- 가족 각자 읽음(`letter_reads`)은 이번에 만들지 않는다. 어르신 편지의 `read_at`은 가족 중 누군가 연 시각이다.
+- 손글씨 PNG는 서버 도커 볼륨 `/data/images/{letter_id}.png`에 저장한다. `compose.yaml`에 볼륨을 추가해야 한다.
+- 인덱스: `device_members(user_id)`, `letters(from_user_id)`
