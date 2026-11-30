@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Heart, Loader2, MailWarning, ScrollText } from 'lucide-react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 
 import {
   DEFAULT_LOCAL_API_URL,
@@ -127,13 +127,18 @@ function isIdle(status: LocalStatus): boolean {
 
 function TopBar({ connected, showClock }: { connected: boolean; showClock: boolean }) {
   const now = useNow();
+  const { search } = useLocation();
   return (
     <header className="flex h-12 shrink-0 items-center justify-between">
       <span className="text-[28px] font-extrabold">{showClock ? clockFormat.format(now) : ''}</span>
-      <span className="inline-flex items-center gap-2 rounded-full bg-paper px-4 py-2 text-xl font-bold">
+      {/* 누르면 스피커 소리 테스트 화면으로 간다 (키오스크에는 주소창이 없어서) */}
+      <Link
+        to={{ pathname: 'sound-test', search }}
+        className="inline-flex items-center gap-2 rounded-full bg-paper px-4 py-2 text-xl font-bold"
+      >
         <span aria-hidden className={`size-3 rounded-full ${connected ? 'bg-sage' : 'bg-kraft'}`} />
         {connected ? '연결됨' : '연결 끊김'}
-      </span>
+      </Link>
     </header>
   );
 }
