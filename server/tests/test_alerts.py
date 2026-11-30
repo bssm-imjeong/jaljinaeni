@@ -44,23 +44,25 @@ def _alerts(db):
     return list(db.scalars(select(Alert).order_by(Alert.id)))
 
 
-def _api_alerts(client, device_id="mailbox-b"):
+def _api_alerts(client, device_id="mailbox-a"):
     return client.get(f"/api/devices/{device_id}").json()["alerts"]
 
 
 # unread
 
 
-def test_unread_alert_goes_to_sender_device(client, db):
+def test_unread_alert_goes_to_receiving_mailbox(client, db, login):
+    # 가족은 어르신 우체통(mailbox-a)에 등록해서 그 우체통의 알림을 본다.
+    login(devices=("mailbox-a", "mailbox-b"))
     letter = _add_printed_letter(db, UNREAD_LIMIT + timedelta(days=1))
 
     alert_service.check_alerts(db)
 
-    [alert] = _api_alerts(client, "mailbox-b")
+    [alert] = _api_alerts(client, "mailbox-a")
     assert alert["type"] == "unread"
     assert alert["letter_id"] == letter.id
     assert alert["message"] == "보낸 편지를 3일째 읽지 않았어요"
-    assert _api_alerts(client, "mailbox-a") == []
+    assert _api_alerts(client, "mailbox-b") == []
 
 
 def test_no_unread_alert_before_limit_or_when_read_or_unprinted(db):
@@ -91,7 +93,8 @@ def test_unread_alert_is_created_once(db):
     assert len(_alerts(db)) == 1
 
 
-def test_unread_alert_resolves_when_letter_read(client, db):
+def test_unread_alert_resolves_when_letter_read(client, db, login):
+    login()
     _add_printed_letter(db, UNREAD_LIMIT + timedelta(hours=1))
     alert_service.check_alerts(db)
     assert len(_api_alerts(client)) == 1
@@ -115,16 +118,17 @@ def test_unread_message_without_full_day(db):
 # offline
 
 
-def test_offline_alert_goes_to_pair_device(client, db):
+def test_offline_alert_goes_to_that_mailbox(client, db, login):
+    login(devices=("mailbox-a", "mailbox-b"))
     _set_last_seen(db, "mailbox-a", OFFLINE_LIMIT + timedelta(minutes=1))
 
     alert_service.check_alerts(db)
 
-    [alert] = _api_alerts(client, "mailbox-b")
+    [alert] = _api_alerts(client, "mailbox-a")
     assert alert["type"] == "offline"
     assert alert["letter_id"] is None
     assert alert["message"] == f"할머니 우체통이 {settings.ALERT_OFFLINE_MINUTES}분 넘게 연결되지 않았어요"
-    assert _api_alerts(client, "mailbox-a") == []
+    assert _api_alerts(client, "mailbox-b") == []
 
 
 def test_no_offline_alert_when_recent_or_never_connected(db):
@@ -145,7 +149,8 @@ def test_offline_alert_is_created_once(db):
     assert len(_alerts(db)) == 1
 
 
-def test_offline_alert_resolves_after_heartbeat(client, db):
+def test_offline_alert_resolves_after_heartbeat(client, db, login):
+    login()
     _set_last_seen(db, "mailbox-a", OFFLINE_LIMIT + timedelta(minutes=1))
     alert_service.check_alerts(db)
 
@@ -154,7 +159,7 @@ def test_offline_alert_resolves_after_heartbeat(client, db):
         websocket.send_json({"event": "heartbeat", "data": {}})
     alert_service.check_alerts(db)
 
-    assert _api_alerts(client, "mailbox-b") == []
+    assert _api_alerts(client, "mailbox-a") == []
 
 
 def test_offline_again_creates_new_alert(db):

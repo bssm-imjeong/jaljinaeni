@@ -35,6 +35,8 @@ def to_new_letter_data(letter: Letter) -> dict[str, Any]:
 
 async def deliver_letter(letter: Letter) -> bool:
     """받는 우체통이 연결돼 있으면 new_letter를 보낸다. 보냈으면 True."""
+    if letter.to_device is None:
+        return False
     sent = await connection_manager.send_event(letter.to_device, "new_letter", to_new_letter_data(letter))
     # 편지 본문은 로그에 남기지 않는다 (docs/SPEC.md 8장).
     if sent:

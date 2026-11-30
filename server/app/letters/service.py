@@ -4,29 +4,23 @@ from sqlalchemy.orm import Session
 from app.devices.model import Device
 from app.letters.model import Letter
 from app.letters.schemas import LetterCreate
+from app.users.model import User
 
 
 class DeviceNotFoundError(Exception):
-    """보내는 우체통이 DB에 없다."""
+    """우체통이 DB에 없다."""
 
 
-class PairNotFoundError(Exception):
-    """보내는 우체통에 짝 우체통이 없다."""
+def send_letter(db: Session, device_id: str, user: User, letter_in: LetterCreate) -> Letter:
+    """가족이 웹에서 쓴 편지를 device_id 우체통으로 보낸다. 보낸 사람 이름은 계정 이름이다.
 
-
-def send_letter(db: Session, from_device_id: str, letter_in: LetterCreate) -> Letter:
-    """웹에서 쓴 편지를 저장한다. 받는 우체통은 보내는 우체통의 짝(pair_id)이다."""
-    from_device = db.get(Device, from_device_id)
-    if from_device is None:
-        raise DeviceNotFoundError
-    if from_device.pair_id is None:
-        raise PairNotFoundError
-
+    우체통이 있는지, 이 가족이 등록했는지는 라우터에서 먼저 확인한다.
+    """
     letter = Letter(
-        from_device=from_device.id,
-        to_device=from_device.pair_id,
+        to_device=device_id,
+        from_user_id=user.id,
         type="text",
-        sender_name=letter_in.sender_name,
+        sender_name=user.name,
         content=letter_in.content,
     )
     db.add(letter)
@@ -49,16 +43,15 @@ QUICK_REPLY_TEXTS = {
 
 
 def create_quick_reply(db: Session, from_device_id: str, reply: str) -> Letter:
-    """우체통 버튼 답장을 quick 편지로 저장한다. 받는 우체통은 짝(pair_id)이다.
+    """우체통 버튼 답장을 quick 편지로 저장한다. 그 우체통에 등록한 가족의 편지함에 뜬다.
 
+    가족 우체통(짝, pair_id)이 있으면 그 우체통으로도 보내서 인쇄한다. 없으면 to_device는 비어 있다.
     보낸 사람 이름은 우체통 이름을 넣는다 (docs/DB.md letters.sender_name).
     reply는 QUICK_REPLY_TEXTS에 있는 코드여야 한다. 확인은 부르는 쪽에서 한다.
     """
     from_device = db.get(Device, from_device_id)
     if from_device is None:
         raise DeviceNotFoundError
-    if from_device.pair_id is None:
-        raise PairNotFoundError
 
     letter = Letter(
         from_device=from_device.id,
@@ -74,14 +67,11 @@ def create_quick_reply(db: Session, from_device_id: str, reply: str) -> Letter:
 
 
 def list_letters(db: Session, device_id: str, limit: int, before: int | None) -> list[Letter]:
-    """이 우체통이 보내거나 받은 편지를 최신순으로 돌려준다.
+    """이 우체통으로 간 편지와 이 우체통에서 온 편지를 최신순으로 돌려준다.
 
     before가 있으면 그 편지 ID보다 오래된(ID가 작은) 편지만 돌려준다.
     웹에서 "더 보기"를 누를 때 마지막으로 받은 편지 ID를 넣으면 다음 묶음이 온다.
     """
-    if db.get(Device, device_id) is None:
-        raise DeviceNotFoundError
-
     statement = select(Letter).where(or_(Letter.from_device == device_id, Letter.to_device == device_id))
     if before is not None:
         statement = statement.where(Letter.id < before)

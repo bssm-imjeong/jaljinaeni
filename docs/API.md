@@ -8,31 +8,84 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
 - 요청과 응답은 JSON
 - 시각은 UTC ISO 8601 (`2026-11-18T09:30:00Z`). 화면에 보여줄 때 한국 시간으로 바꾼다.
 - 에러 응답: `{"detail": "설명"}`
+- 가족 API는 구글 로그인 세션 쿠키(`jal_session`)가 있어야 한다. 웹은 요청에 쿠키를 같이 보낸다 (axios `withCredentials`).
 
 | 코드 | 뜻 |
 |---|---|
 | 400 | 요청 값이 잘못됨 |
-| 409 | 짝 우체통이 연결되지 않음 |
-| 404 | 편지나 우체통이 없음 |
+| 401 | 로그인하지 않음 (쿠키가 없거나 틀리거나 기간이 지남) |
+| 403 | 그 우체통에 등록한 가족이 아님 |
+| 404 | 편지나 우체통이 없음, 등록 코드가 틀림 |
 | 422 | 형식 오류, 빈 값·길이 초과 (FastAPI 기본 검증) |
 
 ## REST
 
-| 메서드 | 경로 | 설명 |
-|---|---|---|
-| POST | `/api/devices/{device_id}/letters` | 편지 보내기 |
-| GET | `/api/devices/{device_id}/letters` | 편지함 |
-| GET | `/api/letters/{id}` | 편지 하나와 상태 |
-| POST | `/api/letters/{id}/read` | 읽음 처리 (테스트, 예비용) |
-| GET | `/api/devices/{device_id}` | 우체통 상태와 안부 알림 |
+| 메서드 | 경로 | 설명 | 권한 |
+|---|---|---|---|
+| POST | `/api/auth/google` | 구글 로그인, 세션 쿠키 발급 | 누구나 |
+| GET | `/api/auth/me` | 내 정보와 등록한 우체통 | 로그인 |
+| POST | `/api/auth/logout` | 로그아웃 | 누구나 |
+| POST | `/api/devices/join` | 등록 코드로 우체통 등록 | 로그인 |
+| POST | `/api/devices/{device_id}/letters` | 편지 보내기 | 그 우체통 가족 |
+| GET | `/api/devices/{device_id}/letters` | 편지함 | 그 우체통 가족 |
+| GET | `/api/letters/{id}` | 편지 하나와 상태 | 편지가 오간 우체통의 가족 |
+| POST | `/api/letters/{id}/read` | 읽음 처리 (테스트, 예비용) | |
+| GET | `/api/devices/{device_id}` | 우체통 상태와 안부 알림 | 그 우체통 가족 |
+
+## 로그인과 우체통 등록 (SPEC F0)
+
+### POST /api/auth/google
+
+웹의 [Google로 계속하기]가 준 ID 토큰을 보낸다.
+
+```json
+{ "credential": "eyJhbGciOiJSUzI1NiIs..." }
+```
+
+서버가 구글 공개키로 토큰을 검증한다(발급 대상이 `GOOGLE_CLIENT_ID`인지, 이메일이 인증됐는지 포함). 처음 로그인한 계정이면 사용자를 만들고, 이름과 사진은 로그인할 때마다 구글 값으로 맞춘다.
+성공하면 세션 쿠키 `jal_session`(httpOnly, Secure, SameSite=Lax, 30일)을 주고 `GET /api/auth/me`와 같은 응답을 돌려준다.
+
+| 코드 | 경우 |
+|---|---|
+| 401 | 구글 토큰이 틀리거나 기간이 지남 |
+| 503 | 서버에 `GOOGLE_CLIENT_ID` 또는 `SESSION_SECRET`이 없음 |
+
+### GET /api/auth/me
+
+```json
+{
+  "user": { "id": 1, "email": "doyun@gmail.com", "name": "도윤", "picture_url": "https://..." },
+  "devices": [{ "id": "mailbox-a", "name": "할머니 우체통" }]
+}
+```
+
+`devices`는 등록한 순서다. 비어 있으면 웹은 "우체통 등록하기"를 보여준다. 로그인 안 했으면 401.
+
+### POST /api/auth/logout
+
+세션 쿠키를 지운다. Response `204`.
+
+### POST /api/devices/join
+
+```json
+{ "code": "k7Fq2..." }
+```
+
+우체통 QR의 등록 코드로 그 우체통의 가족이 된다. 이미 등록했으면 그대로 성공한다. Response `200`: `{ "id": "mailbox-a", "name": "할머니 우체통" }`
+
+| 코드 | 경우 |
+|---|---|
+| 401 | 로그인 안 함 |
+| 404 | 등록 코드가 틀림 |
 
 ### Letter 객체
 
 ```json
 {
   "id": 12,
-  "from_device": "mailbox-b",
+  "from_device": null,
   "to_device": "mailbox-a",
+  "from_user": { "id": 1, "name": "도윤" },
   "type": "text",
   "sender_name": "도윤",
   "content": "할머니 잘 지내세요? 주말에 갈게요.",
@@ -44,37 +97,39 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
 ```
 
 - `type`: `text`(웹에서 쓴 편지), `quick`(버튼 답장)
+- 가족이 보낸 편지: `from_device`는 `null`, `to_device`는 받는 우체통, `from_user`는 보낸 가족
+- 우체통에서 온 편지(버튼 답장): `from_device`는 그 우체통, `from_user`는 `null`. 가족 우체통(짝)이 없으면 `to_device`도 `null`
 - `status`: `sent`, `printed`, `read` (DB 컬럼이 아니라 시각으로 계산한 값)
 
 ### POST /api/devices/{device_id}/letters
 
-`device_id` 우체통(QR에 들어 있는 보내는 쪽 우체통, 예: `mailbox-b`)에서 짝 우체통(`devices.pair_id`)으로 편지를 보낸다.
+로그인한 가족이 등록한 `device_id` 우체통(예: 할머니 댁 `mailbox-a`)으로 편지를 보낸다.
 
 Request
 
 ```json
 {
-  "sender_name": "도윤",
   "content": "할머니 잘 지내세요? 주말에 갈게요."
 }
 ```
 
-- `sender_name`: 1~20자 (앞뒤 공백 제거 후)
 - `content`: 1~200자 (앞뒤 공백 제거 후)
+- 보낸 사람 이름은 받지 않는다. 로그인한 구글 계정 이름이 `sender_name`이 된다.
 
 Response `201`: Letter 객체 (`status`는 `sent`)
 
 | 코드 | 경우 |
 |---|---|
+| 401 | 로그인 안 함 |
+| 403 | 그 우체통에 등록한 가족이 아님 |
 | 404 | `device_id` 우체통이 없음 |
-| 409 | 짝 우체통이 연결되지 않음 |
-| 422 | 이름이나 내용이 비었거나 너무 김 |
+| 422 | 내용이 비었거나 너무 김 |
 
 받는 우체통이 연결돼 있으면 응답 뒤에 바로 `new_letter`를 보낸다. 연결이 없어도 201을 돌려주고, 나중에 연결되면 보낸다.
 
 ### GET /api/devices/{device_id}/letters
 
-그 우체통이 보내거나 받은 편지를 최신순으로 돌려준다.
+그 우체통으로 간 편지(가족이 보낸 편지)와 그 우체통에서 온 편지(버튼 답장)를 최신순으로 돌려준다.
 
 | 쿼리 | 기본값 | 설명 |
 |---|---|---|
@@ -92,12 +147,14 @@ Response `200`
 }
 ```
 
-- 각 항목은 Letter 객체에 `direction`(`sent` / `received`)이 붙는다. 조회한 `device_id` 기준이다.
+- 각 항목은 Letter 객체에 `direction`이 붙는다. 가족 기준이다: 그 우체통에서 온 편지는 `received`, 나머지(그 우체통으로 간 편지)는 `sent`.
 - 주고받은 편지가 없으면 빈 목록을 돌려준다.
 - 다음 묶음은 받은 목록의 마지막 `id`를 `before`에 넣어 요청한다.
 
 | 코드 | 경우 |
 |---|---|
+| 401 | 로그인 안 함 |
+| 403 | 그 우체통에 등록한 가족이 아님 |
 | 404 | `device_id` 우체통이 없음 |
 | 422 | `limit`, `before` 값이 범위를 벗어남 |
 
@@ -107,6 +164,8 @@ Response `200`: Letter 객체 (편지 보내기 응답과 같은 모양). 웹의
 
 | 코드 | 경우 |
 |---|---|
+| 401 | 로그인 안 함 |
+| 403 | 편지가 오간 우체통(`from_device`, `to_device`) 어디에도 등록하지 않음 |
 | 404 | 편지가 없음 |
 
 ### POST /api/letters/{id}/read
@@ -119,7 +178,7 @@ Response `200`: Letter 객체
 
 ### GET /api/devices/{device_id}
 
-Response `200` (없는 우체통이면 `404`)
+Response `200` (로그인 안 함 `401`, 등록한 가족이 아님 `403`, 없는 우체통 `404`)
 
 ```json
 {
@@ -149,7 +208,7 @@ Response `200` (없는 우체통이면 `404`)
 - `online`: 마지막 heartbeat가 90초 이내면 true
 - `last_activity_at`: 짝 우체통에서 마지막으로 읽음이나 버튼 답장이 있었던 시각
 - `pair`: 짝이 없으면 `null`
-- `alerts`: 이 우체통 쪽 가족이 봐야 할 알림. `type`은 `unread`(편지를 안 읽음), `offline`(짝 우체통 연결 끊김)
+- `alerts`: 이 우체통에 붙은 알림. 등록한 가족이 본다. `type`은 `unread`(이 우체통으로 간 편지를 안 읽음), `offline`(이 우체통 연결 끊김)
   - 해결되지 않은 알림만 오래된 순서로 나온다. 생기고 사라지는 규칙은 [DB.md 알림 규칙](DB.md#알림-규칙)을 따른다.
   - `message`는 화면에 그대로 보여줄 문구다. `unread`는 하루가 넘으면 "보낸 편지를 N일째 읽지 않았어요", 아니면 "보낸 편지를 아직 읽지 않았어요". `offline`은 "할머니 우체통이 10분 넘게 연결되지 않았어요"
 
@@ -229,14 +288,6 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/api/auth/google` | 구글 ID 토큰 `{credential}`을 검증하고 세션 쿠키 발급 | 누구나 |
-| GET | `/api/auth/me` | 로그인한 사용자와 등록한 우체통 목록 | 로그인 |
-| POST | `/api/auth/logout` | 로그아웃 (쿠키 삭제) | 로그인 |
-| POST | `/api/devices/join` | `{code}`로 우체통 등록. 틀린 코드는 404 | 로그인 |
-| POST | `/api/devices/{id}/letters` | 편지 보내기. **`sender_name` 없음**(계정 이름 사용) | 그 우체통 가족 |
-| GET | `/api/devices/{id}/letters` | 편지함 | 그 우체통 가족 |
-| GET | `/api/devices/{id}` | 우체통 상태와 안부 알림 | 그 우체통 가족 |
-| GET | `/api/letters/{id}` | 편지 하나와 상태 | 그 우체통 가족 |
 | GET | `/api/letters/{id}/image` | 손글씨 PNG | 그 우체통 가족 |
 | POST | `/api/letters/{id}/read` | 어르신 편지(`quick`, `handwriting`)를 가족이 읽음 | 그 우체통 가족 |
 | GET | `/api/admin/devices` | 우체통, 연결 상태, 가족 목록 | 관리자 |
@@ -244,9 +295,9 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 | DELETE | `/api/admin/devices/{id}/members/{user_id}` | 가족 빼기 | 관리자 |
 | GET | `/api/admin/device-errors` | 우체통 오류 (`ADMIN_TOKEN` → 구글 로그인) | 관리자 |
 
-- 로그인 안 함: 401, 그 우체통 가족이 아님: 403, 관리자 아님: 403
-- 세션은 서버가 서명한 httpOnly, Secure, SameSite=Lax 쿠키
-- Letter 객체에 `from_user`(`{id, name}`, 가족이 보낸 편지만), `has_image`(손글씨) 추가. `type`에 `handwriting` 추가
+- 관리자 아님: 403
+- Letter 객체에 `has_image`(손글씨) 추가. `type`에 `handwriting` 추가
+- 로그인, 우체통 등록, 편지 API 권한은 구현해서 위 본문으로 옮겼다.
 
 ### WebSocket
 
@@ -256,4 +307,4 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 
 ### 환경 변수 (server/.env)
 
-`GOOGLE_CLIENT_ID`, `SESSION_SECRET`, `ADMIN_EMAILS`(쉼표로 구분). 의존성 추가: `google-auth`, `itsdangerous` (버전은 구현 PR에서 고정).
+`ADMIN_EMAILS`(쉼표로 구분). `GOOGLE_CLIENT_ID`, `SESSION_SECRET`, `SESSION_COOKIE_SECURE`, `SESSION_MAX_AGE_DAYS`는 구현했다 (`server/.env.example`). 의존성 `google-auth==2.60.0`, `requests==2.33.1`, `itsdangerous==2.2.0`을 추가했다.

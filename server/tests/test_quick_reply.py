@@ -98,10 +98,19 @@ def test_quick_reply_ignores_non_string_reply(client, db):
     assert _quick_letters(db) == []
 
 
-def test_quick_reply_without_pair_saves_nothing(client, db):
+def test_quick_reply_without_pair_shows_in_family_inbox(client, db, login):
+    # 새 설계: 가족 우체통(짝)이 없어도 답장은 저장되고 가족 웹 편지함에 뜬다.
     db.get(Device, "mailbox-a").pair_id = None
     db.commit()
 
     _send_quick_reply(client, "love")
 
-    assert _quick_letters(db) == []
+    [letter] = _quick_letters(db)
+    assert letter.from_device == "mailbox-a"
+    assert letter.to_device is None
+
+    login()
+    [item] = client.get("/api/devices/mailbox-a/letters").json()["letters"]
+    assert item["id"] == letter.id
+    assert item["direction"] == "received"
+    assert item["content"] == "사랑해"

@@ -70,7 +70,8 @@ def test_read_with_unknown_source_still_marks_read(client, db):
     assert _read_at(db, letter.id) is not None
 
 
-def test_read_status_shows_in_letter_api(client, db):
+def test_read_status_shows_in_letter_api(client, db, login):
+    login()
     letter = _add_letter(db, "웹에서 확인")
     assert client.get(f"/api/letters/{letter.id}").json()["status"] == "printed"
 

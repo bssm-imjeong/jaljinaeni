@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import utc_now
-from app.devices.model import Device
+from app.devices.model import Device, DeviceMember
 from app.letters.model import Letter
 
 
@@ -39,3 +39,17 @@ def get_last_activity_at(db: Session, device_id: str) -> datetime | None:
     )
     times = [time for time in (last_read_at, last_quick_reply_at) if time is not None]
     return max(times) if times else None
+
+
+def join_device(db: Session, join_code: str, user_id: int) -> Device | None:
+    """등록 코드가 맞으면 사용자를 그 우체통 가족으로 넣는다. 코드가 틀리면 None.
+
+    이미 등록한 가족이면 아무것도 바꾸지 않는다 (QR을 다시 찍어도 오류가 나지 않게).
+    """
+    device = db.scalar(select(Device).where(Device.join_code == join_code))
+    if device is None:
+        return None
+    if db.get(DeviceMember, (device.id, user_id)) is None:
+        db.add(DeviceMember(device_id=device.id, user_id=user_id))
+        db.commit()
+    return device

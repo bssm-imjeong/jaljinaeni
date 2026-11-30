@@ -4,7 +4,7 @@
 """
 
 from app.core.database import SessionLocal, init_db
-from app.devices.model import Device
+from app.devices.model import Device, generate_join_code
 
 DEVICES = (
     ("mailbox-a", "할머니 우체통", "mailbox-b"),
@@ -19,6 +19,9 @@ def seed() -> None:
         for device_id, name, _ in DEVICES:
             device = db.get(Device, device_id) or Device(id=device_id)
             device.name = name
+            # 등록 코드가 없는 우체통(로그인 기능 전에 만든 것)은 새로 만든다.
+            if device.join_code is None:
+                device.join_code = generate_join_code()
             db.add(device)
         db.flush()
         for device_id, _, pair_id in DEVICES:
@@ -27,5 +30,13 @@ def seed() -> None:
     print("seeded:", ", ".join(device_id for device_id, _, _ in DEVICES))
 
 
+def print_join_codes() -> None:
+    """우체통 QR에 넣을 등록 코드를 보여준다. 관리자 페이지에 재발급 기능이 생기기 전까지 이걸로 QR을 만든다."""
+    with SessionLocal() as db:
+        for device in db.query(Device).order_by(Device.id):
+            print(f"{device.id}: /join/{device.join_code}")
+
+
 if __name__ == "__main__":
     seed()
+    print_join_codes()
