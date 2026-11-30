@@ -28,7 +28,8 @@ mkdir -p "$KIOSK_DIR"
 echo "[1/6] 패키지 설치"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  xserver-xorg xinit openbox unclutter x11-xserver-utils xinput curl fonts-noto-cjk fonts-nanum
+  xserver-xorg xinit openbox unclutter x11-xserver-utils xinput curl fonts-noto-cjk fonts-nanum \
+  mpg123 ffmpeg alsa-utils python3-venv
 snap list chromium >/dev/null 2>&1 || sudo snap install chromium
 
 # Chrome 142부터 공개 사이트가 localhost(에이전트 로컬 API)를 부르면 "로컬 네트워크 접근" 허용 팝업이 뜬다.
@@ -46,6 +47,17 @@ if [ -f "$FONT_SCRIPT" ]; then
   bash "$FONT_SCRIPT" || echo "인쇄용 폰트를 받지 못했어요. 나눔고딕으로 대신 인쇄합니다." >&2
 else
   echo "scripts/download_fonts.sh 가 없어서 나눔고딕으로 인쇄합니다 (레포 안에서 실행하면 받아요)." >&2
+fi
+
+# 스피커 소리 테스트(/device/<id>/sound-test)의 유튜브 재생용 yt-dlp. 에이전트 venv에 넣는다.
+# Ubuntu 24.04는 시스템 pip 설치를 막아서(externally-managed) venv를 쓴다.
+DEVICE_DIR="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
+if [ -f "$DEVICE_DIR/requirements.txt" ]; then
+  [ -x "$DEVICE_DIR/.venv/bin/pip" ] || python3 -m venv "$DEVICE_DIR/.venv"
+  "$DEVICE_DIR/.venv/bin/pip" install -q -r "$DEVICE_DIR/requirements.txt" yt-dlp ||
+    echo "에이전트 패키지(yt-dlp 등)를 설치하지 못했어요." >&2
+else
+  echo "레포 밖에서 실행해서 에이전트 venv(yt-dlp)는 건너뜁니다." >&2
 fi
 
 echo "[2/6] $KIOSK_DIR/kiosk.env"
@@ -144,9 +156,10 @@ fi
 
 echo "[6/6] X 실행 권한"
 printf "allowed_users=anybody\nneeds_root_rights=yes\n" | sudo tee /etc/X11/Xwrapper.config >/dev/null
-# GPU(/dev/dri) 접근 권한
-sudo usermod -aG video,render "$USER"
+# GPU(/dev/dri), 스피커(/dev/snd) 접근 권한
+sudo usermod -aG video,render,audio "$USER"
 
 echo
 echo "완료: $DEVICE_ID → ${WEB_URL%/}/device/$DEVICE_ID"
 echo "설정 변경은 $KIOSK_DIR/kiosk.env, 적용은 sudo reboot"
+echo "스피커 확인: aplay -l → 3.5mm가 아니면 에이전트 .env에 SOUND_DEVICE=hw:<card>,0"
