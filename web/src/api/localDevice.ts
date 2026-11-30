@@ -40,6 +40,16 @@ export interface LocalStatus {
   last_quick_reply: LastQuickReply | null;
 }
 
+/** 스피커 소리 테스트 (/device/:deviceId/sound-test) */
+export interface SoundStatus {
+  files: string[];
+  playing: boolean;
+  current: string | null;
+  volume: number;
+  /** mpg123 오류 메시지. 없으면 빈 문자열 */
+  error: string;
+}
+
 interface PressResponse {
   result: PressResult;
 }
@@ -65,6 +75,30 @@ export function createLocalApiClient(baseURL: string) {
     async retryPrinter(): Promise<number> {
       const response = await client.post<{ retried: number }>('/printer/retry');
       return response.data.retried;
+    },
+    async fetchSound(): Promise<SoundStatus> {
+      return (await client.get<SoundStatus>('/sound')).data;
+    },
+    async uploadSound(file: File): Promise<SoundStatus> {
+      const response = await client.post<SoundStatus>('/sound/upload', file, {
+        params: { name: file.name },
+        headers: { 'Content-Type': 'audio/mpeg' },
+        timeout: 60_000,
+      });
+      return response.data;
+    },
+    /** 유튜브 링크를 파이에서 mp3로 받아 바로 튼다. 받는 데 시간이 걸린다 */
+    async playYoutube(url: string): Promise<SoundStatus> {
+      return (await client.post<SoundStatus>('/sound/youtube', { url }, { timeout: 300_000 })).data;
+    },
+    async playSound(name: string): Promise<SoundStatus> {
+      return (await client.post<SoundStatus>('/sound/play', null, { params: { name } })).data;
+    },
+    async stopSound(): Promise<SoundStatus> {
+      return (await client.post<SoundStatus>('/sound/stop')).data;
+    },
+    async setSoundVolume(v: number): Promise<SoundStatus> {
+      return (await client.post<SoundStatus>('/sound/volume', null, { params: { v } })).data;
     },
   };
 }

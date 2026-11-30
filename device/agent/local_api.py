@@ -8,18 +8,22 @@
 - POST /quick-reply  {"reply": "thanks" | "love" | "miss"}
 - POST /read         "다 읽었어요"
 - POST /printer/retry "종이 넣었어요" / "다시 해 보기". 3번 실패해서 멈춘 편지를 다시 인쇄한다
+- 스피커 테스트 (/device/:deviceId/sound-test 화면):
+  GET /sound, POST /sound/upload?name=, /sound/youtube {url}, /sound/play?name=, /sound/stop, /sound/volume?v=
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from agent.controller import MailboxController
+from agent.sound import SoundPlayer
 
 PressResult = Literal["sent", "queued", "ignored"]
 
@@ -66,12 +70,26 @@ class RetryResponse(BaseModel):
     retried: int
 
 
+class YoutubeRequest(BaseModel):
+    url: str
+
+
+class SoundStatus(BaseModel):
+    files: list[str]
+    playing: bool
+    current: str | None
+    volume: int
+    error: str
+
+
 def create_local_api(
     controller: MailboxController,
     device_id: str,
     is_connected: Callable[[], bool],
     allowed_origins: tuple[str, ...],
+    sound: SoundPlayer | None = None,
 ) -> FastAPI:
+    sound = sound or SoundPlayer()
     app = FastAPI(title="잘지내니 우체통 로컬 API", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(
         CORSMiddleware,
@@ -109,5 +127,53 @@ def create_local_api(
     @app.post("/printer/retry", response_model=RetryResponse)
     async def retry_printer() -> RetryResponse:
         return RetryResponse(retried=await controller.retry_failed_letters())
+
+    def sound_status() -> SoundStatus:
+        playing = sound.playing
+        return SoundStatus(
+            files=sound.files(), playing=playing, current=sound.current, volume=sound.volume, error=sound.error
+        )
+
+    @app.get("/sound", response_model=SoundStatus)
+    def get_sound() -> SoundStatus:
+        return sound_status()
+
+    @app.post("/sound/upload", response_model=SoundStatus)
+    async def upload_sound(name: str, request: Request) -> SoundStatus:
+        try:
+            sound.save(name, await request.body())
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        return sound_status()
+
+    @app.post("/sound/youtube", response_model=SoundStatus)
+    async def youtube_sound(request: YoutubeRequest) -> SoundStatus:
+        # 받는 동안 다른 요청(상태 확인 등)이 막히지 않게 스레드에서 돌린다
+        try:
+            name = await asyncio.to_thread(sound.download_youtube, request.url.strip())
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        except (RuntimeError, OSError) as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+        sound.play(name)
+        return sound_status()
+
+    @app.post("/sound/play", response_model=SoundStatus)
+    def play_sound(name: str) -> SoundStatus:
+        try:
+            sound.play(name)
+        except (ValueError, FileNotFoundError) as error:
+            raise HTTPException(status_code=404, detail="파일이 없어요") from error
+        return sound_status()
+
+    @app.post("/sound/stop", response_model=SoundStatus)
+    def stop_sound() -> SoundStatus:
+        sound.stop()
+        return sound_status()
+
+    @app.post("/sound/volume", response_model=SoundStatus)
+    def set_sound_volume(v: int) -> SoundStatus:
+        sound.set_volume(v)
+        return sound_status()
 
     return app
