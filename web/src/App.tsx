@@ -4,6 +4,7 @@ import { MailQuestion } from 'lucide-react';
 
 import { MessageScreen } from './components/MessageScreen';
 import { AdminPage } from './pages/AdminPage';
+import { AdminSoundPage } from './pages/AdminSoundPage';
 import { InboxPage } from './pages/InboxPage';
 import { LetterStatusPage } from './pages/LetterStatusPage';
 import { MailboxPage } from './pages/MailboxPage';
@@ -28,6 +29,8 @@ function App() {
           <Route path="/device/:deviceId/sound-test" element={<SoundTestPage />} />
           {/* 관리자: 우체통 오류 목록 (서버 ADMIN_TOKEN 필요) */}
           <Route path="/admin" element={<AdminPage />} />
+          {/* 관리자: 우체통 스피커 소리 테스트 (서버 경유로 파이에서 재생) */}
+          <Route path="/admin/sound" element={<AdminSoundPage />} />
           <Route
             path="*"
             element={

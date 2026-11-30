@@ -18,3 +18,40 @@ export async function fetchDeviceErrors(adminToken: string, limit = 100): Promis
   });
   return response.data.errors;
 }
+
+/** 우체통이 마지막으로 알려 준 스피커 상태 */
+export interface DeviceSoundStatus {
+  files: string[];
+  playing: boolean;
+  current: string | null;
+  volume: number;
+  error: string;
+  /** 유튜브를 받는 중 */
+  busy: boolean;
+}
+
+export interface SoundStatusResponse {
+  connected: boolean;
+  status: DeviceSoundStatus | null;
+}
+
+export type SoundCommand =
+  | { action: 'youtube'; url: string }
+  | { action: 'play'; name: string }
+  | { action: 'stop' }
+  | { action: 'volume'; volume: number }
+  | { action: 'status' };
+
+export async function fetchSoundStatus(adminToken: string, deviceId: string): Promise<SoundStatusResponse> {
+  const response = await apiClient.get<SoundStatusResponse>(
+    `/api/admin/devices/${encodeURIComponent(deviceId)}/sound`,
+    { headers: { 'X-Admin-Token': adminToken } },
+  );
+  return response.data;
+}
+
+export async function sendSoundCommand(adminToken: string, deviceId: string, command: SoundCommand): Promise<void> {
+  await apiClient.post(`/api/admin/devices/${encodeURIComponent(deviceId)}/sound`, command, {
+    headers: { 'X-Admin-Token': adminToken },
+  });
+}
