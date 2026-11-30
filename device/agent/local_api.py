@@ -129,10 +129,9 @@ def create_local_api(
         return RetryResponse(retried=await controller.retry_failed_letters())
 
     def sound_status() -> SoundStatus:
-        playing = sound.playing
-        return SoundStatus(
-            files=sound.files(), playing=playing, current=sound.current, volume=sound.volume, error=sound.error
-        )
+        current = sound.status()
+        current.pop("busy", None)
+        return SoundStatus(**current)
 
     @app.get("/sound", response_model=SoundStatus)
     def get_sound() -> SoundStatus:

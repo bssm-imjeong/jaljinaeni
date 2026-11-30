@@ -49,3 +49,6 @@ class ConnectionManager:
 
 
 connection_manager = ConnectionManager()
+
+# 스피커 소리 테스트: 우체통이 마지막으로 보낸 sound_status (메모리에만 둔다, 재시작하면 비움)
+sound_status: dict[str, dict[str, Any]] = {}
