@@ -24,7 +24,8 @@ def _add_letter(db, from_device, to_device, letter_type="text", created_at=None,
     return letter
 
 
-def test_get_device_returns_device_and_pair(client):
+def test_get_device_returns_device_and_pair(client, login):
+    login(devices=("mailbox-b",))
     response = client.get("/api/devices/mailbox-b")
 
     assert response.status_code == 200
@@ -43,16 +44,18 @@ def test_get_device_returns_device_and_pair(client):
     }
 
 
-def test_get_device_unknown_returns_404(client):
+def test_get_device_unknown_returns_404(client, login):
+    login()
     response = client.get("/api/devices/mailbox-z")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "우체통을 찾을 수 없어요."}
 
 
-def test_get_device_without_pair(client, db):
+def test_get_device_without_pair(client, db, login):
     db.add(Device(id="mailbox-c", name="짝 없는 우체통"))
     db.commit()
+    login(devices=("mailbox-c",))
 
     response = client.get("/api/devices/mailbox-c")
 
@@ -60,7 +63,8 @@ def test_get_device_without_pair(client, db):
     assert response.json()["pair"] is None
 
 
-def test_pair_is_online_after_heartbeat(client):
+def test_pair_is_online_after_heartbeat(client, login):
+    login(devices=("mailbox-b",))
     with client.websocket_connect("/ws/device/mailbox-a") as websocket:
         websocket.send_json({"event": "heartbeat", "data": {}})
         # heartbeat 처리가 끝난 뒤 조회하도록 한 번 더 보낸다.
@@ -72,7 +76,8 @@ def test_pair_is_online_after_heartbeat(client):
     assert pair["last_seen"].endswith("Z")
 
 
-def test_pair_is_offline_when_heartbeat_is_old(client, db):
+def test_pair_is_offline_when_heartbeat_is_old(client, db, login):
+    login(devices=("mailbox-b",))
     db.get(Device, "mailbox-a").last_seen = _now() - timedelta(minutes=10)
     db.commit()
 
@@ -82,7 +87,8 @@ def test_pair_is_offline_when_heartbeat_is_old(client, db):
     assert pair["last_seen"] is not None
 
 
-def test_pair_last_activity_is_latest_read_or_quick_reply(client, db):
+def test_pair_last_activity_is_latest_read_or_quick_reply(client, db, login):
+    login(devices=("mailbox-b",))
     read_time = _now() - timedelta(hours=2)
     quick_reply_time = _now() - timedelta(hours=1)
     _add_letter(db, "mailbox-b", "mailbox-a", read_at=read_time)
@@ -93,3 +99,12 @@ def test_pair_last_activity_is_latest_read_or_quick_reply(client, db):
     pair = client.get("/api/devices/mailbox-b").json()["pair"]
 
     assert datetime.fromisoformat(pair["last_activity_at"]) == quick_reply_time
+
+
+def test_get_device_permissions(client, login):
+    assert client.get("/api/devices/mailbox-a").status_code == 401
+
+    login(devices=("mailbox-b",))
+    response = client.get("/api/devices/mailbox-a")
+
+    assert response.status_code == 403

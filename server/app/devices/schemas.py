@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PairDeviceResponse(BaseModel):
@@ -34,3 +34,18 @@ class DeviceResponse(BaseModel):
     online: bool
     last_seen: datetime | None
     alerts: list[DeviceAlertResponse]
+
+
+class DeviceJoinRequest(BaseModel):
+    """POST /api/devices/join: 우체통 QR에 들어 있는 등록 코드"""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    code: str = Field(min_length=1, max_length=64)
+
+
+class DeviceJoinResponse(BaseModel):
+    """등록한 우체통"""
+
+    id: str
+    name: str

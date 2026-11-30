@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.admin.router import router as admin_router
 from app.alerts.scheduler import run_alert_scheduler
+from app.auth.router import router as auth_router
 from app.core.config import settings
 from app.core.database import init_db
 from app.devices.router import router as devices_router
@@ -41,6 +42,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
 app.include_router(device_websocket_router)
 app.include_router(letters_router)
 app.include_router(devices_router)

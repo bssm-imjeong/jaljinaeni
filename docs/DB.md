@@ -5,13 +5,16 @@
 모델은 SQLAlchemy 2.x로 만들고, 테스트(pytest)는 DB 서버 없이 SQLite 파일로 돌린다.
 시각은 모두 UTC로 저장한다 (PostgreSQL `timestamptz`).
 
-테이블은 지금은 서버가 시작할 때 `create_all`로 만든다. 운영 데이터가 생기면 Alembic 마이그레이션으로 바꾼다.
+테이블 변경은 Alembic 마이그레이션(`server/migrations/`)으로 한다. 서버 컨테이너가 켜질 때 `alembic upgrade head`를 먼저 돌린다.
+직접 돌릴 때는 `cd server && alembic upgrade head`. 테스트(SQLite)는 `create_all`로 만든다.
 
 ## 관계
 
 ```
 devices 1 ── N letters (from_device)
 devices 1 ── N letters (to_device)
+users   1 ── N letters (from_user_id)
+devices N ── N users (device_members: 우체통에 등록한 가족)
 devices 1 ── N alerts
 letters 1 ── N alerts
 devices.pair_id ── devices.id (서로를 가리킴)
@@ -25,8 +28,33 @@ devices.pair_id ── devices.id (서로를 가리킴)
 |---|---|---|
 | `id` | TEXT, PK | `mailbox-a`, `mailbox-b`. QR과 WebSocket 경로에 쓴다 |
 | `name` | TEXT | 화면에 보이는 이름 (예: 할머니 우체통) |
-| `pair_id` | TEXT, FK → devices.id | 짝 우체통 |
+| `pair_id` | TEXT, FK → devices.id, NULL | 가족 우체통(B)과의 짝. 새 설계에서는 쓰지 않고 남겨 둔다 |
 | `last_seen` | TIMESTAMPTZ, NULL | 마지막 heartbeat 시각 |
+| `join_code` | TEXT, 고유, NULL | 가족이 우체통 QR로 등록할 때 쓰는 코드 (무작위 43자). 새 우체통이면 자동으로 만든다 |
+
+## users
+
+구글로 로그인한 가족. 회원가입 화면 없이 첫 로그인 때 만든다 (SPEC F0).
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `id` | INTEGER, PK | 자동 증가 |
+| `google_sub` | TEXT, 고유 | 구글 계정 고유 ID. 이메일은 바뀔 수 있어서 이 값으로 사람을 찾는다 |
+| `email` | TEXT | 구글 이메일 |
+| `name` | TEXT | 구글 이름. 편지의 보낸 사람 이름이 된다. 로그인할 때마다 구글 값으로 맞춘다 |
+| `picture_url` | TEXT, NULL | 프로필 사진 |
+| `created_at` | TIMESTAMPTZ | 처음 로그인한 시각 |
+| `last_login_at` | TIMESTAMPTZ | 마지막 로그인 시각 |
+
+## device_members
+
+우체통에 등록한 가족. 한 우체통에 여러 가족, 한 가족이 여러 우체통에 등록할 수 있다.
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `device_id` | TEXT, FK → devices.id, PK | |
+| `user_id` | INTEGER, FK → users.id, PK | 인덱스 있음 |
+| `joined_at` | TIMESTAMPTZ | 등록한 시각 |
 
 ## letters
 
@@ -35,10 +63,11 @@ devices.pair_id ── devices.id (서로를 가리킴)
 | 컬럼 | 타입 | 설명 |
 |---|---|---|
 | `id` | INTEGER, PK | 자동 증가 (identity) |
-| `from_device` | TEXT, FK → devices.id | 보낸 쪽 우체통 |
-| `to_device` | TEXT, FK → devices.id | 받는 쪽 우체통 |
+| `from_device` | TEXT, FK → devices.id, NULL | 보낸 우체통 (버튼 답장). 가족이 웹에서 보낸 편지는 NULL |
+| `to_device` | TEXT, FK → devices.id, NULL | 받는 우체통. 짝 우체통이 없는 우체통의 답장은 NULL |
+| `from_user_id` | INTEGER, FK → users.id, NULL | 웹에서 보낸 가족. 인덱스 있음 |
 | `type` | TEXT | `text`, `quick` (`scan`은 나중에) |
-| `sender_name` | TEXT, NULL | 보낸 사람 이름. `quick`이면 우체통 이름을 넣는다 |
+| `sender_name` | TEXT, NULL | 보낸 사람 이름. 웹 편지는 계정 이름, `quick`이면 우체통 이름을 넣는다 |
 | `content` | TEXT | 본문 또는 답장 문구 |
 | `image_path` | TEXT, NULL | 손편지 스캔용. 지금은 쓰지 않는다 |
 | `created_at` | TIMESTAMPTZ | 보낸 시각 |
@@ -58,7 +87,7 @@ devices.pair_id ── devices.id (서로를 가리킴)
 | 컬럼 | 타입 | 설명 |
 |---|---|---|
 | `id` | INTEGER, PK | 자동 증가 (identity) |
-| `device_id` | TEXT, FK → devices.id | 알림을 봐야 하는 쪽 (편지를 보낸 우체통) |
+| `device_id` | TEXT, FK → devices.id | 알림이 붙는 우체통. 그 우체통에 등록한 가족이 본다 |
 | `letter_id` | INTEGER, FK → letters.id, NULL | 어떤 편지 때문인지. `offline`이면 NULL |
 | `type` | TEXT | `unread`, `offline` |
 | `sent_at` | TIMESTAMPTZ | 알림이 생긴 시각 |
@@ -70,8 +99,8 @@ devices.pair_id ── devices.id (서로를 가리킴)
 
 | type | 생기는 조건 | 사라지는 조건 |
 |---|---|---|
-| `unread` | `printed_at`이 있고 `read_at`이 없는 편지가 `ALERT_UNREAD_MINUTES`분(기본 2880분 = 2일) 지남. 알림은 보낸 우체통(`from_device`)에 생기고, 한 편지로는 한 번만 생긴다 | 그 편지가 읽음이 됨 |
-| `offline` | 짝 우체통의 `last_seen`이 `ALERT_OFFLINE_MINUTES`분(기본 10분) 넘게 안 바뀜. 한 번도 연결된 적 없으면(`last_seen` 없음) 알리지 않는다 | 다시 heartbeat가 옴 |
+| `unread` | `printed_at`이 있고 `read_at`이 없는 편지가 `ALERT_UNREAD_MINUTES`분(기본 2880분 = 2일) 지남. 알림은 받는 우체통(`to_device`)에 생기고, 한 편지로는 한 번만 생긴다 | 그 편지가 읽음이 됨 |
+| `offline` | 우체통의 `last_seen`이 `ALERT_OFFLINE_MINUTES`분(기본 10분) 넘게 안 바뀜. 한 번도 연결된 적 없으면(`last_seen` 없음) 알리지 않는다 | 다시 heartbeat가 옴 |
 
 `resolved_at`이 비어 있는 알림만 `GET /api/devices/{id}`에 나온다.
 
@@ -113,11 +142,8 @@ mailbox-b  가족 우체통      pair: mailbox-a
 
 | 테이블 | 변경 | 컬럼 |
 |---|---|---|
-| `users` | 새로 | `id` int PK, `google_sub` text 고유, `email` text, `name` text, `picture_url` text NULL, `created_at`, `last_login_at` |
-| `device_members` | 새로 | `device_id` FK devices, `user_id` FK users, `joined_at`. PK (`device_id`, `user_id`) |
-| `devices` | 추가 | `join_code` text 고유 (32자 이상 무작위), `token_hash` text NULL (장치 토큰 SHA-256). `pair_id`는 남기되 쓰지 않는다 |
-| `letters` | 추가·변경 | `from_user_id` FK users NULL (가족이 보낸 편지), `type`에 `handwriting`, `image_path` 사용 (손글씨 PNG). 우체통 → 가족 편지는 `from_device`만 있고 `to_device`는 NULL |
+| `devices` | 추가 | `token_hash` text NULL (장치 토큰 SHA-256) |
+| `letters` | 추가·변경 | `type`에 `handwriting`, `image_path` 사용 (손글씨 PNG). 우체통 → 가족 편지는 `from_device`만 있고 `to_device`는 NULL |
 
 - 가족 각자 읽음(`letter_reads`)은 이번에 만들지 않는다. 어르신 편지의 `read_at`은 가족 중 누군가 연 시각이다.
 - 손글씨 PNG는 서버 도커 볼륨 `/data/images/{letter_id}.png`에 저장한다. `compose.yaml`에 볼륨을 추가해야 한다.
-- 인덱스: `device_members(user_id)`, `letters(from_user_id)`

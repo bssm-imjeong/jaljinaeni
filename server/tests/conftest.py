@@ -9,11 +9,18 @@ os.environ["DATABASE_URL"] = f"sqlite:///{Path(_db_dir) / 'test.db'}"
 # 알림 검사는 테스트에서 직접 부른다. 백그라운드 검사가 끼어들지 않게 끈다.
 os.environ["ALERT_CHECK_SECONDS"] = "0"
 os.environ["ADMIN_TOKEN"] = "test-admin-token"
+os.environ["SESSION_SECRET"] = "test-session-secret"
+os.environ["GOOGLE_CLIENT_ID"] = "test-client-id"
+# TestClient는 http://testserver라서 Secure 쿠키를 보내지 않는다.
+os.environ["SESSION_COOKIE_SECURE"] = "false"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.auth.session import SESSION_COOKIE_NAME, make_session_token  # noqa: E402
 from app.core.database import Base, SessionLocal, engine, init_db  # noqa: E402
+from app.devices.model import DeviceMember  # noqa: E402
+from app.users.model import User  # noqa: E402
 from app.main import app  # noqa: E402
 from seed import seed  # noqa: E402
 
@@ -36,3 +43,29 @@ def client():
 def db():
     with SessionLocal() as session:
         yield session
+
+
+@pytest.fixture
+def login(client):
+    """가족 사용자를 만들고 우체통에 등록한 뒤 client에 세션 쿠키를 넣는다.
+
+    login() 하면 mailbox-a에 등록한 "도윤"으로 로그인한다. devices=()면 아무 우체통에도 등록하지 않는다.
+    """
+
+    def _login(devices=("mailbox-a",), name="도윤", google_sub=None):
+        with SessionLocal() as session:
+            user = User(
+                google_sub=google_sub or f"google-{name}",
+                email=f"{name}@example.com",
+                name=name,
+            )
+            session.add(user)
+            session.flush()
+            for device_id in devices:
+                session.add(DeviceMember(device_id=device_id, user_id=user.id))
+            session.commit()
+            session.refresh(user)
+        client.cookies.set(SESSION_COOKIE_NAME, make_session_token(user.id))
+        return user
+
+    return _login

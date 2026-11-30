@@ -77,11 +77,7 @@ async def handle_quick_reply(device_id: str, data: dict[str, Any]) -> None:
         logger.warning("device %s sent quick_reply with unknown reply %r", device_id, reply)
         return
     with SessionLocal() as db:
-        try:
-            letter = letter_service.create_quick_reply(db, device_id, reply)
-        except letter_service.PairNotFoundError:
-            logger.warning("device %s sent quick_reply but has no pair device", device_id)
-            return
+        letter = letter_service.create_quick_reply(db, device_id, reply)
         # 답장 버튼을 눌렀다는 건 편지를 읽었다는 뜻이다 (docs/API.md).
         read_letters = delivery.mark_received_letters_read(db, device_id)
         logger.info(
@@ -91,8 +87,10 @@ async def handle_quick_reply(device_id: str, data: dict[str, Any]) -> None:
             letter.id,
             len(read_letters),
         )
-        # DB 저장을 먼저 끝낸 뒤 보낸다. 짝 우체통이 꺼져 있으면 다음 hello 때 보내진다.
-        await delivery.deliver_letter(letter)
+        # DB 저장을 먼저 끝낸 뒤 가족 우체통(짝)이 있으면 보낸다. 꺼져 있으면 다음 hello 때 보내진다.
+        # 짝이 없어도 가족 웹 편지함에는 뜬다.
+        if letter.to_device is not None:
+            await delivery.deliver_letter(letter)
 
 
 async def handle_error(device_id: str, data: dict[str, Any]) -> None:

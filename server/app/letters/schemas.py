@@ -13,8 +13,17 @@ class LetterCreate(BaseModel):
     # 앞뒤 공백을 지운 뒤에 길이를 검사한다. 공백만 있으면 빈 값으로 422가 난다.
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    sender_name: str = Field(min_length=1, max_length=20, examples=["도윤"])
+    # 보내는 사람 이름은 받지 않는다. 로그인한 구글 계정 이름을 쓴다 (docs/SPEC.md F1).
     content: str = Field(min_length=1, max_length=CONTENT_MAX_LENGTH, examples=["할머니 잘 지내세요? 주말에 갈게요."])
+
+
+class LetterSenderResponse(BaseModel):
+    """편지를 보낸 가족 (웹에서 보낸 편지만)"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
 
 
 class LetterResponse(BaseModel):
@@ -24,8 +33,9 @@ class LetterResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    from_device: str
-    to_device: str
+    from_device: str | None
+    to_device: str | None
+    from_user: LetterSenderResponse | None
     type: Literal["text", "quick"]
     sender_name: str | None
     content: str
@@ -37,7 +47,8 @@ class LetterResponse(BaseModel):
 
 
 class LetterListItem(LetterResponse):
-    """편지함의 편지 한 통. 조회한 우체통 기준으로 보낸 편지인지 받은 편지인지 붙는다."""
+    """편지함의 편지 한 통. 가족 기준으로 보낸 편지(sent, 우체통으로 간 편지)인지
+    받은 편지(received, 그 우체통에서 온 편지)인지 붙는다."""
 
     direction: Literal["sent", "received"]
 

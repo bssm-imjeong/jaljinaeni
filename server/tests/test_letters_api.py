@@ -1,111 +1,137 @@
 from app.devices.model import Device
+from app.letters import service as letter_service
 from app.letters.model import Letter
 
 
-def _add_unpaired_device(db, device_id="mailbox-c"):
-    db.add(Device(id=device_id, name="짝 없는 우체통"))
+def _add_device(db, device_id="mailbox-c"):
+    db.add(Device(id=device_id, name="새 우체통"))
     db.commit()
 
 
-def _send(client, device_id, sender_name="도윤", content="할머니 잘 지내세요?"):
-    return client.post(
-        f"/api/devices/{device_id}/letters",
-        json={"sender_name": sender_name, "content": content},
-    )
+def _send(client, device_id="mailbox-a", content="할머니 잘 지내세요?"):
+    return client.post(f"/api/devices/{device_id}/letters", json={"content": content})
 
 
-def test_send_letter_saves_to_pair(client, db):
-    response = _send(client, "mailbox-b")
+def test_send_letter_saves_with_account_name(client, db, login):
+    user = login(name="도윤")
+
+    response = _send(client)
 
     assert response.status_code == 201
     body = response.json()
-    assert body["from_device"] == "mailbox-b"
+    assert body["from_device"] is None
     assert body["to_device"] == "mailbox-a"
+    assert body["from_user"] == {"id": user.id, "name": "도윤"}
+    assert body["sender_name"] == "도윤"
     assert body["type"] == "text"
     assert body["status"] == "sent"
     assert body["created_at"].endswith("Z")
     saved = db.get(Letter, body["id"])
     assert saved.content == "할머니 잘 지내세요?"
+    assert saved.from_user_id == user.id
     assert saved.printed_at is None
 
 
-def test_send_letter_strips_whitespace(client):
-    response = _send(client, "mailbox-b", sender_name="  도윤  ", content="  안녕  ")
+def test_send_letter_ignores_sender_name_in_body(client, login):
+    login(name="도윤")
+
+    response = client.post(
+        "/api/devices/mailbox-a/letters",
+        json={"sender_name": "다른 사람", "content": "  안녕  "},
+    )
 
     assert response.status_code == 201
     assert response.json()["sender_name"] == "도윤"
     assert response.json()["content"] == "안녕"
 
 
-def test_send_letter_delivers_new_letter_when_connected(client):
+def test_send_letter_delivers_new_letter_when_connected(client, login):
+    login()
     with client.websocket_connect("/ws/device/mailbox-a") as websocket:
         websocket.send_json({"event": "heartbeat", "data": {}})
-        response = _send(client, "mailbox-b")
+        response = _send(client)
         message = websocket.receive_json()
 
     assert response.status_code == 201
     assert message["event"] == "new_letter"
     assert message["data"]["id"] == response.json()["id"]
+    assert message["data"]["sender_name"] == "도윤"
     assert message["data"]["content"] == "할머니 잘 지내세요?"
 
 
-def test_send_letter_unknown_device_returns_404(client):
-    response = _send(client, "mailbox-z")
-
-    assert response.status_code == 404
+def test_send_letter_requires_login(client):
+    assert _send(client).status_code == 401
 
 
-def test_send_letter_without_pair_returns_409(client, db):
-    _add_unpaired_device(db)
+def test_send_letter_to_device_not_joined_returns_403(client, db, login):
+    _add_device(db)
+    login(devices=("mailbox-a",))
 
     response = _send(client, "mailbox-c")
 
-    assert response.status_code == 409
+    assert response.status_code == 403
+    assert db.query(Letter).count() == 0
 
 
-def test_send_letter_rejects_invalid_body(client):
-    response = _send(client, "mailbox-b", sender_name="   ", content="x" * 201)
+def test_send_letter_unknown_device_returns_404(client, login):
+    login()
+
+    assert _send(client, "mailbox-z").status_code == 404
+
+
+def test_send_letter_rejects_invalid_body(client, login):
+    login()
+
+    response = _send(client, content="x" * 201)
 
     assert response.status_code == 422
-    invalid_fields = {error["loc"][-1] for error in response.json()["detail"]}
-    assert invalid_fields == {"sender_name", "content"}
+    assert {error["loc"][-1] for error in response.json()["detail"]} == {"content"}
+    assert _send(client, content="   ").status_code == 422
 
 
-def _send_letters(client, count):
-    """mailbox-b, mailbox-a 가 번갈아 편지를 보낸다. 보낸 편지 ID 목록을 돌려준다."""
+def _send_letters(db, count):
+    """가족 편지(우체통으로)와 버튼 답장(우체통에서)을 번갈아 만든다. 편지 ID 목록을 돌려준다."""
     letter_ids = []
     for index in range(count):
-        device_id = "mailbox-b" if index % 2 == 0 else "mailbox-a"
-        response = _send(client, device_id, content=f"편지{index + 1}")
-        letter_ids.append(response.json()["id"])
+        if index % 2 == 0:
+            letter = Letter(to_device="mailbox-a", type="text", sender_name="도윤", content=f"편지{index + 1}")
+            db.add(letter)
+            db.commit()
+        else:
+            letter = letter_service.create_quick_reply(db, "mailbox-a", "love")
+        letter_ids.append(letter.id)
     return letter_ids
 
 
-def test_list_letters_newest_first_with_direction(client):
-    letter_ids = _send_letters(client, 3)
+def test_list_letters_newest_first_with_family_direction(client, db, login):
+    login()
+    letter_ids = _send_letters(db, 3)
 
     response = client.get("/api/devices/mailbox-a/letters")
 
     assert response.status_code == 200
     letters = response.json()["letters"]
     assert [letter["id"] for letter in letters] == list(reversed(letter_ids))
-    assert [letter["direction"] for letter in letters] == ["received", "sent", "received"]
+    # 우체통으로 간 편지는 가족이 보낸 것(sent), 우체통에서 온 답장은 받은 것(received)
+    assert [letter["direction"] for letter in letters] == ["sent", "received", "sent"]
 
 
-def test_list_letters_limit_and_before(client):
-    letter_ids = _send_letters(client, 5)
+def test_list_letters_limit_and_before(client, db, login):
+    login()
+    letter_ids = _send_letters(db, 5)
 
-    first_page = client.get("/api/devices/mailbox-b/letters", params={"limit": 2}).json()["letters"]
+    first_page = client.get("/api/devices/mailbox-a/letters", params={"limit": 2}).json()["letters"]
     next_page = client.get(
-        "/api/devices/mailbox-b/letters", params={"limit": 2, "before": first_page[-1]["id"]}
+        "/api/devices/mailbox-a/letters", params={"limit": 2, "before": first_page[-1]["id"]}
     ).json()["letters"]
 
     assert [letter["id"] for letter in first_page] == [letter_ids[4], letter_ids[3]]
     assert [letter["id"] for letter in next_page] == [letter_ids[2], letter_ids[1]]
 
 
-def test_list_letters_empty_for_device_without_letters(client, db):
-    _add_unpaired_device(db)
+def test_list_letters_empty_for_device_without_letters(client, db, login):
+    _add_device(db)
+    login(devices=("mailbox-c",))
 
     response = client.get("/api/devices/mailbox-c/letters")
 
@@ -113,20 +139,24 @@ def test_list_letters_empty_for_device_without_letters(client, db):
     assert response.json() == {"letters": []}
 
 
-def test_list_letters_unknown_device_returns_404(client):
-    response = client.get("/api/devices/mailbox-z/letters")
+def test_list_letters_permissions(client, db, login):
+    assert client.get("/api/devices/mailbox-a/letters").status_code == 401
 
-    assert response.status_code == 404
+    login(devices=())
+    assert client.get("/api/devices/mailbox-a/letters").status_code == 403
+    assert client.get("/api/devices/mailbox-z/letters").status_code == 404
 
 
-def test_list_letters_rejects_out_of_range_query(client):
+def test_list_letters_rejects_out_of_range_query(client, login):
+    login()
     assert client.get("/api/devices/mailbox-a/letters", params={"limit": 0}).status_code == 422
     assert client.get("/api/devices/mailbox-a/letters", params={"limit": 101}).status_code == 422
     assert client.get("/api/devices/mailbox-a/letters", params={"before": 0}).status_code == 422
 
 
-def test_get_letter_returns_status(client, db):
-    letter_id = _send(client, "mailbox-b").json()["id"]
+def test_get_letter_returns_status(client, login):
+    login()
+    letter_id = _send(client).json()["id"]
 
     response = client.get(f"/api/letters/{letter_id}")
     assert response.status_code == 200
@@ -139,7 +169,18 @@ def test_get_letter_returns_status(client, db):
     assert client.get(f"/api/letters/{letter_id}").json()["status"] == "printed"
 
 
-def test_get_letter_unknown_returns_404(client):
-    response = client.get("/api/letters/9999")
+def test_get_letter_only_for_family_of_that_device(client, db, login):
+    login(name="도윤")
+    letter_id = _send(client).json()["id"]
 
-    assert response.status_code == 404
+    login(devices=(), name="모르는사람")
+    assert client.get(f"/api/letters/{letter_id}").status_code == 403
+
+    client.cookies.clear()
+    assert client.get(f"/api/letters/{letter_id}").status_code == 401
+
+
+def test_get_letter_unknown_returns_404(client, login):
+    login()
+
+    assert client.get("/api/letters/9999").status_code == 404

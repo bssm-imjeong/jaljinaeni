@@ -1,9 +1,15 @@
+import secrets
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import Base, UTCDateTime
+from app.core.database import Base, UTCDateTime, utc_now
+
+
+def generate_join_code() -> str:
+    """QR에 넣는 등록 코드. 추측할 수 없게 무작위 43자 (docs/SPEC.md F0)."""
+    return secrets.token_urlsafe(32)
 
 
 class Device(Base):
@@ -13,5 +19,21 @@ class Device(Base):
 
     id: Mapped[str] = mapped_column(String(50), primary_key=True)
     name: Mapped[str] = mapped_column(String(50))
+    # 가족 우체통(B)용으로 남겨 두지만 새 설계에서는 쓰지 않는다 (docs/DB.md).
     pair_id: Mapped[str | None] = mapped_column(ForeignKey("devices.id"), nullable=True)
     last_seen: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # 가족이 QR로 이 우체통에 등록할 때 쓰는 코드. 유출되면 관리자가 새로 발급한다.
+    join_code: Mapped[str | None] = mapped_column(
+        String(64), unique=True, nullable=True, default=generate_join_code
+    )
+
+
+class DeviceMember(Base):
+    """우체통에 등록한 가족 (docs/DB.md device_members). 한 우체통에 여러 가족, 한 가족이 여러 우체통."""
+
+    __tablename__ = "device_members"
+    __table_args__ = (Index("ix_device_members_user_id", "user_id"),)
+
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    joined_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)

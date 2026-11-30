@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     # 관리자 페이지(/admin)와 관리자 API에 쓰는 토큰. 비워 두면 관리자 API를 막는다.
     ADMIN_TOKEN: str = ""
 
+    # 구글 로그인 (docs/SPEC.md F0). 구글 클라우드 콘솔에서 발급한 OAuth 클라이언트 ID
+    GOOGLE_CLIENT_ID: str = ""
+    # 세션 쿠키 서명 키. 비워 두면 로그인을 막는다. 예) python -c "import secrets; print(secrets.token_urlsafe(32))"
+    SESSION_SECRET: str = ""
+    # 운영(https)은 true. http://localhost로 개발할 때만 false로 둔다.
+    SESSION_COOKIE_SECURE: bool = True
+    SESSION_MAX_AGE_DAYS: int = 30
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
