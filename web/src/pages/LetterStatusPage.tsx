@@ -7,12 +7,17 @@ import { Button } from '../components/Button';
 import { MailboxIcon } from '../components/MailboxIcon';
 import { MessageScreen } from '../components/MessageScreen';
 import { PageLayout } from '../components/PageLayout';
+import { RequireLogin } from '../components/RequireLogin';
 import { useDevice } from '../hooks/useDevice';
 import { useLetter } from '../hooks/useLetter';
 import { formatKoreanTime } from '../lib/koreanTime';
 
 /** /letters/:letterId 편지 상태 화면 (피그마 "02 편지 보냄") */
 export function LetterStatusPage() {
+  return <RequireLogin>{() => <LetterStatusContent />}</RequireLogin>;
+}
+
+function LetterStatusContent() {
   const { letterId = '' } = useParams();
   const letterQuery = useLetter(Number(letterId));
 
@@ -30,7 +35,9 @@ export function LetterStatusPage() {
   }
 
   if (letterQuery.isError) {
-    if (getErrorStatus(letterQuery.error) === 404) {
+    // 다른 가족의 우체통 편지(403)도 없는 편지처럼 안내한다.
+    const status = getErrorStatus(letterQuery.error);
+    if (status === 404 || status === 403) {
       return <LetterNotFound />;
     }
     return (
@@ -74,9 +81,10 @@ const STATUS_MESSAGES: Record<LetterStatus, { title: string; description: string
 
 function LetterStatus({ letter }: { letter: Letter }) {
   const navigate = useNavigate();
-  // 받는 우체통 이름은 보낸 우체통의 짝 정보에 있다. 못 불러와도 화면은 그대로 보여준다.
-  const senderDeviceQuery = useDevice(letter.from_device);
-  const recipientName = senderDeviceQuery.data?.pair?.name ?? '받는 우체통';
+  // 가족이 보낸 편지는 to_device가 받는 우체통이다. 이름을 못 불러와도 화면은 그대로 보여준다.
+  const deviceId = letter.to_device ?? letter.from_device ?? '';
+  const deviceQuery = useDevice(deviceId);
+  const recipientName = deviceQuery.data?.name ?? '받는 우체통';
   const message = STATUS_MESSAGES[letter.status];
 
   return (
@@ -96,12 +104,12 @@ function LetterStatus({ letter }: { letter: Letter }) {
 
       <div className="mt-8 flex flex-col gap-3">
         {/* 피그마 "02 편지 보냄": 편지함 보기가 주요 버튼, 한 통 더 쓰기가 보조 버튼 */}
-        <Button onClick={() => navigate(`/inbox/${encodeURIComponent(letter.from_device)}`)}>
+        <Button onClick={() => navigate(`/inbox/${encodeURIComponent(deviceId)}`)}>
           <Inbox size={22} aria-hidden />편지함 보기
         </Button>
         <Button
           variant="secondary"
-          onClick={() => navigate(`/write/${encodeURIComponent(letter.from_device)}`)}
+          onClick={() => navigate(`/write/${encodeURIComponent(deviceId)}`)}
         >
           <PenLine size={22} aria-hidden />한 통 더 쓰기
         </Button>

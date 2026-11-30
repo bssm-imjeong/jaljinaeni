@@ -4,8 +4,11 @@ import { MailQuestion } from 'lucide-react';
 
 import { MessageScreen } from './components/MessageScreen';
 import { AdminPage } from './pages/AdminPage';
+import { HomePage } from './pages/HomePage';
 import { InboxPage } from './pages/InboxPage';
+import { JoinCodePage, JoinScanPage } from './pages/JoinPage';
 import { LetterStatusPage } from './pages/LetterStatusPage';
+import { LoginPage } from './pages/LoginPage';
 import { MailboxPage } from './pages/MailboxPage';
 import { SoundTestPage } from './pages/SoundTestPage';
 import { StatusPage } from './pages/StatusPage';
@@ -18,6 +21,11 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes>
+          {/* 가족 웹: 로그인 → 우체통 등록(QR) → 편지 쓰기 (docs/SPEC.md F0) */}
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/join" element={<JoinScanPage />} />
+          <Route path="/join/:code" element={<JoinCodePage />} />
           <Route path="/write/:deviceId" element={<WritePage />} />
           <Route path="/letters/:letterId" element={<LetterStatusPage />} />
           <Route path="/inbox/:deviceId" element={<InboxPage />} />

@@ -1,25 +1,29 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Loader2, MailQuestion, Send, WifiOff } from 'lucide-react';
+import { Loader2, Send } from 'lucide-react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
 
-import { getErrorStatus } from '../api/client';
+import type { Me } from '../api/types';
 import { BrandHeader } from '../components/BrandHeader';
 import { Button } from '../components/Button';
+import { DeviceErrorScreen } from '../components/DeviceErrorScreen';
 import { FamilyTabs } from '../components/FamilyTabs';
 import { MessageScreen } from '../components/MessageScreen';
 import { PageLayout } from '../components/PageLayout';
+import { RequireLogin } from '../components/RequireLogin';
 import { useCreateLetter } from '../hooks/useCreateLetter';
 import { useDevice } from '../hooks/useDevice';
-import { loadSenderName, saveSenderName } from '../lib/senderNameStorage';
 import {
   CONTENT_MAX_LENGTH,
-  SENDER_NAME_MAX_LENGTH,
   writeLetterSchema,
   type WriteLetterForm,
 } from './writeLetterSchema';
 
 export function WritePage() {
+  return <RequireLogin>{(me) => <WriteLetter me={me} />}</RequireLogin>;
+}
+
+function WriteLetter({ me }: { me: Me }) {
   const { deviceId = '' } = useParams();
   const deviceQuery = useDevice(deviceId);
 
@@ -33,52 +37,28 @@ export function WritePage() {
   }
 
   if (deviceQuery.isError) {
-    if (getErrorStatus(deviceQuery.error) === 404) {
-      return (
-        <MessageScreen
-          icon={<MailQuestion size={48} aria-hidden />}
-          title="우체통을 찾을 수 없어요"
-          description="QR 코드를 다시 찍어 주세요"
-        />
-      );
-    }
-    return (
-      <MessageScreen
-        icon={<WifiOff size={48} aria-hidden />}
-        title="우체통 정보를 불러오지 못했어요"
-        description="잠시 뒤 다시 시도해 주세요"
-        action={<Button onClick={() => deviceQuery.refetch()}>다시 시도하기</Button>}
-      />
-    );
-  }
-
-  const recipientName = deviceQuery.data.pair?.name;
-  if (!recipientName) {
-    return (
-      <MessageScreen
-        icon={<MailQuestion size={48} aria-hidden />}
-        title="편지를 받을 우체통이 없어요"
-        description="이 우체통과 연결된 짝 우체통이 아직 없어요"
-      />
-    );
+    return <DeviceErrorScreen error={deviceQuery.error} onRetry={() => deviceQuery.refetch()} />;
   }
 
   return (
     <LetterForm
       deviceId={deviceId}
-      recipientName={recipientName}
-      isRecipientOnline={deviceQuery.data.pair?.online ?? false}
+      senderName={me.user.name}
+      recipientName={deviceQuery.data.name}
+      isRecipientOnline={deviceQuery.data.online}
     />
   );
 }
 
 interface LetterFormProps {
   deviceId: string;
+  /** 로그인한 구글 계정 이름. 서버도 이 이름으로 보낸다. */
+  senderName: string;
   recipientName: string;
   isRecipientOnline: boolean;
 }
 
-function LetterForm({ deviceId, recipientName, isRecipientOnline }: LetterFormProps) {
+function LetterForm({ deviceId, senderName, recipientName, isRecipientOnline }: LetterFormProps) {
   const navigate = useNavigate();
   const createLetterMutation = useCreateLetter();
   const {
@@ -88,7 +68,7 @@ function LetterForm({ deviceId, recipientName, isRecipientOnline }: LetterFormPr
     formState: { errors },
   } = useForm<WriteLetterForm>({
     resolver: zodResolver(writeLetterSchema),
-    defaultValues: { sender_name: loadSenderName(), content: '' },
+    defaultValues: { content: '' },
   });
 
   const contentLength = useWatch({ control, name: 'content' }).length;
@@ -96,13 +76,8 @@ function LetterForm({ deviceId, recipientName, isRecipientOnline }: LetterFormPr
 
   const onSubmit = (form: WriteLetterForm) => {
     createLetterMutation.mutate(
-      { deviceId, request: { sender_name: form.sender_name, content: form.content } },
-      {
-        onSuccess: (letter) => {
-          saveSenderName(form.sender_name);
-          navigate(`/letters/${letter.id}`);
-        },
-      },
+      { deviceId, request: { content: form.content } },
+      { onSuccess: (letter) => navigate(`/letters/${letter.id}`) },
     );
   };
 
@@ -120,26 +95,18 @@ function LetterForm({ deviceId, recipientName, isRecipientOnline }: LetterFormPr
       </section>
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-1 flex-col gap-5">
+        {/* 피그마 "01 편지 쓰기": 보내는 사람은 로그인한 이름으로 채워지고 고칠 수 없다. */}
         <div className="flex flex-col gap-2">
-          <label htmlFor="sender_name" className="text-base leading-[1.4] font-extrabold">
+          <p id="sender_label" className="text-base leading-[1.4] font-extrabold">
             보내는 사람
-          </label>
-          <input
-            id="sender_name"
-            type="text"
-            autoComplete="name"
-            maxLength={SENDER_NAME_MAX_LENGTH}
-            placeholder="예: 도윤"
-            aria-invalid={errors.sender_name ? 'true' : 'false'}
-            aria-describedby={errors.sender_name ? 'sender_name_error' : undefined}
-            className="min-h-13 rounded-field border-2 border-transparent bg-field px-4 text-base outline-none placeholder:text-cocoa-soft focus:border-letter-pink"
-            {...register('sender_name')}
-          />
-          {errors.sender_name && (
-            <p id="sender_name_error" role="alert" className="text-sm text-postbox-red">
-              {errors.sender_name.message}
-            </p>
-          )}
+          </p>
+          <p
+            aria-labelledby="sender_label"
+            className="flex min-h-13 items-center rounded-field bg-kraft/70 px-4 text-base"
+          >
+            {senderName}
+          </p>
+          <p className="text-[13px] text-cocoa-soft">로그인한 이름으로 자동 입력돼요</p>
         </div>
 
         <div className="flex flex-1 flex-col gap-2">
@@ -196,7 +163,7 @@ function LetterForm({ deviceId, recipientName, isRecipientOnline }: LetterFormPr
   );
 }
 
-/** 짝 우체통 연결 상태 배지 (피그마: 흰 알약 + 세이지 점) */
+/** 받는 우체통 연결 상태 배지 (피그마: 흰 알약 + 세이지 점) */
 function ConnectionBadge({ isOnline }: { isOnline: boolean }) {
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-paper px-2.5 py-1 text-[13px] leading-none font-bold">
