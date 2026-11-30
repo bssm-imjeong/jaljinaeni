@@ -7,6 +7,7 @@ import { AdminPage } from './pages/AdminPage';
 import { InboxPage } from './pages/InboxPage';
 import { LetterStatusPage } from './pages/LetterStatusPage';
 import { MailboxPage } from './pages/MailboxPage';
+import { SoundTestPage } from './pages/SoundTestPage';
 import { StatusPage } from './pages/StatusPage';
 import { WritePage } from './pages/WritePage';
 
@@ -23,6 +24,8 @@ function App() {
           <Route path="/status/:deviceId" element={<StatusPage />} />
           {/* 우체통 파이 키오스크 화면 (device/kiosk) */}
           <Route path="/device/:deviceId" element={<MailboxPage />} />
+          {/* 스피커 소리 테스트: mp3를 올려 파이 스피커로 튼다 */}
+          <Route path="/device/:deviceId/sound-test" element={<SoundTestPage />} />
           {/* 관리자: 우체통 오류 목록 (서버 ADMIN_TOKEN 필요) */}
           <Route path="/admin" element={<AdminPage />} />
           <Route
