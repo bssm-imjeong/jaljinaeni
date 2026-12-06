@@ -40,7 +40,13 @@ async def main() -> None:
     )
 
     controller = MailboxController(create_printer(config))
-    hardware = MailboxHardware(controller, use_gpio=not config.mock_hardware)
+    hardware = MailboxHardware(
+        controller,
+        use_gpio=not config.mock_hardware,
+        flag_up_angle=config.flag_up_angle,
+        flag_down_angle=config.flag_down_angle,
+        paper_sensor_active_low=config.paper_sensor_active_low,
+    )
     hardware.attach()
     sound = SoundPlayer()
     background_tasks: set[asyncio.Task[None]] = set()
