@@ -1,13 +1,14 @@
-import { Heart, Loader2, MailOpen, MailQuestion, PenLine, WifiOff } from 'lucide-react';
+import { Heart, Loader2, MailOpen, PenLine } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
-import { getErrorStatus } from '../api/client';
 import type { LetterListItem } from '../api/types';
 import { BrandHeader } from '../components/BrandHeader';
 import { Button } from '../components/Button';
+import { DeviceErrorScreen } from '../components/DeviceErrorScreen';
 import { FamilyTabs } from '../components/FamilyTabs';
 import { MessageScreen } from '../components/MessageScreen';
 import { PageLayout } from '../components/PageLayout';
+import { RequireLogin } from '../components/RequireLogin';
 import { useDevice } from '../hooks/useDevice';
 import { useInboxLetters } from '../hooks/useInboxLetters';
 import { ownerOfMailbox } from '../lib/koreanText';
@@ -15,10 +16,14 @@ import { formatKoreanDateLabel, formatKoreanTime, toKoreanDateKey } from '../lib
 
 /** /inbox/:deviceId 편지함: 이 우체통이 주고받은 편지 타임라인 (피그마 "03 편지함", docs/SPEC.md F5) */
 export function InboxPage() {
+  return <RequireLogin>{() => <InboxContent />}</RequireLogin>;
+}
+
+function InboxContent() {
   const { deviceId = '' } = useParams();
   const navigate = useNavigate();
   const lettersQuery = useInboxLetters(deviceId);
-  // 짝 우체통 이름은 제목과 "→ 할머니께"에만 쓴다. 못 불러와도 편지 목록은 보여준다.
+  // 우체통 이름은 제목과 "→ 할머니께"에만 쓴다. 못 불러와도 편지 목록은 보여준다.
   const deviceQuery = useDevice(deviceId);
 
   if (lettersQuery.isPending) {
@@ -31,27 +36,11 @@ export function InboxPage() {
   }
 
   if (lettersQuery.isError) {
-    if (getErrorStatus(lettersQuery.error) === 404) {
-      return (
-        <MessageScreen
-          icon={<MailQuestion size={48} aria-hidden />}
-          title="우체통을 찾을 수 없어요"
-          description="우체통의 QR 코드를 다시 찍어 주세요"
-        />
-      );
-    }
-    return (
-      <MessageScreen
-        icon={<WifiOff size={48} aria-hidden />}
-        title="편지함을 불러오지 못했어요"
-        description="잠시 뒤 다시 시도해 주세요"
-        action={<Button onClick={() => lettersQuery.refetch()}>다시 시도하기</Button>}
-      />
-    );
+    return <DeviceErrorScreen error={lettersQuery.error} onRetry={() => lettersQuery.refetch()} />;
   }
 
   const letters = lettersQuery.data.pages.flatMap((page) => page.letters);
-  const pairName = deviceQuery.data?.pair?.name;
+  const pairName = deviceQuery.data?.name;
   const recipientName = pairName ? ownerOfMailbox(pairName) : null;
 
   return (

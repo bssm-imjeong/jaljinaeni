@@ -1,14 +1,15 @@
-import { Loader2, MailQuestion, MailWarning, WifiOff } from 'lucide-react';
-import { useParams } from 'react-router-dom';
+import { Loader2, MailWarning } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
 
-import { getErrorStatus } from '../api/client';
-import type { Device, DeviceAlert, PairDevice } from '../api/types';
+import type { Device, DeviceAlert } from '../api/types';
 import { BrandHeader } from '../components/BrandHeader';
-import { Button } from '../components/Button';
+import { DeviceErrorScreen } from '../components/DeviceErrorScreen';
 import { FamilyTabs } from '../components/FamilyTabs';
 import { MessageScreen } from '../components/MessageScreen';
 import { PageLayout } from '../components/PageLayout';
+import { RequireLogin } from '../components/RequireLogin';
 import { useDevice } from '../hooks/useDevice';
+import { useLogout } from '../hooks/useMe';
 import { useStatusLetters } from '../hooks/useStatusLetters';
 import { ownerOfMailbox } from '../lib/koreanText';
 import {
@@ -19,11 +20,18 @@ import {
 } from '../lib/koreanTime';
 import { summarizePairActivity, type PairActivity } from '../lib/pairActivity';
 
+/** 안부 화면에 보여줄 우체통 정보 (GET /api/devices/{id}의 우체통 자체) */
+type MailboxSummary = Pick<Device, 'name' | 'online' | 'last_seen'>;
+
 // 짝 우체통이 켜져 있는지 자주 바뀌므로 30초마다 다시 확인한다.
 const STATUS_REFRESH_MS = 30_000;
 
-/** /status/:deviceId 안부 화면: 짝 우체통 상태와 안부 알림 (피그마 "04 안부 상태", docs/SPEC.md F6) */
+/** /status/:deviceId 안부 화면: 어르신 우체통 상태와 안부 알림 (피그마 "04 안부 상태", docs/SPEC.md F6) */
 export function StatusPage() {
+  return <RequireLogin>{() => <StatusContent />}</RequireLogin>;
+}
+
+function StatusContent() {
   const { deviceId = '' } = useParams();
   const deviceQuery = useDevice(deviceId, STATUS_REFRESH_MS);
   // 편지 목록은 숫자 계산에만 쓴다. 못 불러오면 숫자 칸만 비워 두고 화면은 보여준다.
@@ -39,23 +47,7 @@ export function StatusPage() {
   }
 
   if (deviceQuery.isError) {
-    if (getErrorStatus(deviceQuery.error) === 404) {
-      return (
-        <MessageScreen
-          icon={<MailQuestion size={48} aria-hidden />}
-          title="우체통을 찾을 수 없어요"
-          description="우체통의 QR 코드를 다시 찍어 주세요"
-        />
-      );
-    }
-    return (
-      <MessageScreen
-        icon={<WifiOff size={48} aria-hidden />}
-        title="안부를 불러오지 못했어요"
-        description="잠시 뒤 다시 시도해 주세요"
-        action={<Button onClick={() => deviceQuery.refetch()}>다시 시도하기</Button>}
-      />
-    );
+    return <DeviceErrorScreen error={deviceQuery.error} onRetry={() => deviceQuery.refetch()} />;
   }
 
   const device = deviceQuery.data;
@@ -66,18 +58,12 @@ export function StatusPage() {
       <BrandHeader />
       <FamilyTabs deviceId={deviceId} />
 
-      {device.pair === null ? (
-        <p className="rounded-card border-2 border-kraft bg-paper p-5 text-base">
-          아직 연결된 짝 우체통이 없어요.
-        </p>
-      ) : (
-        <>
-          <PairHeader pair={device.pair} />
-          <PairCard pair={device.pair} activity={activity} hasUnreadAlert={hasAlert(device, 'unread')} />
-        </>
-      )}
+      {/* 가족이 등록한 우체통(어르신 댁) 자체의 상태를 보여준다. */}
+      <PairHeader pair={device} />
+      <PairCard pair={device} activity={activity} hasUnreadAlert={hasAlert(device, 'unread')} />
 
       <AlertList alerts={device.alerts} />
+      <LogoutButton />
     </PageLayout>
   );
 }
@@ -86,7 +72,7 @@ function hasAlert(device: Device, type: DeviceAlert['type']): boolean {
   return device.alerts.some((alert) => alert.type === type);
 }
 
-function PairHeader({ pair }: { pair: PairDevice }) {
+function PairHeader({ pair }: { pair: MailboxSummary }) {
   return (
     <div className="mb-4">
       <h1 className="text-2xl leading-[1.3] font-extrabold">{pair.name}</h1>
@@ -111,7 +97,7 @@ function PairHeader({ pair }: { pair: PairDevice }) {
 }
 
 interface PairCardProps {
-  pair: PairDevice;
+  pair: MailboxSummary;
   activity: PairActivity | null;
   hasUnreadAlert: boolean;
 }
@@ -236,5 +222,22 @@ function AlertList({ alerts }: { alerts: DeviceAlert[] }) {
         </ul>
       )}
     </section>
+  );
+}
+
+/** 같은 폰을 다른 가족이 쓸 수 있으니 안부 화면 맨 아래에 로그아웃을 둔다. */
+function LogoutButton() {
+  const navigate = useNavigate();
+  const logoutMutation = useLogout();
+
+  return (
+    <button
+      type="button"
+      className="mx-auto mt-10 min-h-12 px-4 text-base text-cocoa-soft underline underline-offset-4 disabled:opacity-50"
+      disabled={logoutMutation.isPending}
+      onClick={() => logoutMutation.mutate(undefined, { onSuccess: () => navigate('/login', { replace: true }) })}
+    >
+      로그아웃
+    </button>
   );
 }

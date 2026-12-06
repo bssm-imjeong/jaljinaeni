@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 
-import { getErrorStatus } from '../api/client';
+import { retryUnlessClientError } from '../api/client';
 import { fetchLetters } from '../api/letters';
 
 /** 한 번에 가져오는 편지 수. "더 보기"를 누르면 그다음 묶음을 가져온다. */
@@ -20,6 +20,6 @@ export function useInboxLetters(deviceId: string) {
       lastPage.letters.length < INBOX_PAGE_SIZE ? undefined : lastPage.letters.at(-1)?.id,
     enabled: deviceId.length > 0,
     refetchInterval: INBOX_REFRESH_MS,
-    retry: (failureCount, error) => getErrorStatus(error) !== 404 && failureCount < 2,
+    retry: retryUnlessClientError,
   });
 }
