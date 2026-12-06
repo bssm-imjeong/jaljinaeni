@@ -180,17 +180,20 @@ function IdleScreen({ lastQuickReply, joinQrImageUrl }: IdleScreenProps) {
 
       {/* 가로 화면(600px 높이)에는 들어갈 자리가 없어서 세로 화면에서만 보여준다 */}
       {joinQrImageUrl && !qrFailed && (
-        <div className="mt-4 flex items-center gap-5 rounded-3xl bg-paper p-4 [@media(max-height:800px)]:hidden shadow-[0_2px_12px_rgba(74,50,40,0.06)]">
-          <img
-            src={joinQrImageUrl}
-            alt="가족 연결 QR"
-            onError={() => setQrFailed(true)}
-            className="size-[225px] shrink-0 rounded-2xl bg-white [image-rendering:pixelated]"
-          />
-          <div className="break-keep">
-            <p className="text-[32px] font-extrabold">가족 연결</p>
-            <p className="mt-2 text-[24px] leading-snug text-cocoa-soft">휴대폰으로 찍으면 편지를 보낼 수 있어요</p>
+        <div className="mt-4 flex flex-col items-center rounded-3xl bg-paper px-6 pt-5 pb-6 text-center shadow-[0_2px_12px_rgba(74,50,40,0.06)] [@media(max-height:800px)]:hidden">
+          <p className="font-display text-[30px] leading-none">가족 연결</p>
+          <div className="mt-4 rounded-2xl border-[3px] border-letter-pink bg-white p-3">
+            {/* QR이 여백까지 45칸이라 180px이면 한 칸이 딱 4px이 되어 또렷하다 */}
+            <img
+              src={joinQrImageUrl}
+              alt="가족 연결 QR"
+              onError={() => setQrFailed(true)}
+              className="block size-[180px] [image-rendering:pixelated]"
+            />
           </div>
+          <p className="mt-4 text-[22px] leading-snug break-keep text-cocoa-soft">
+            휴대폰 카메라로 찍으면 편지를 보낼 수 있어요
+          </p>
         </div>
       )}
 
