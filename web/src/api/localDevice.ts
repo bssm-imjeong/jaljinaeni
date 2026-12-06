@@ -39,6 +39,8 @@ export interface LocalStatus {
   unread_letters: UnreadLetter[];
   /** file: 프린터 없이 PNG 저장(시연용, 화면에 종이 편지를 보여준다) / escpos: 감열 프린터 / cups: A4 프린터 */
   printer_mode?: 'file' | 'escpos' | 'cups';
+  /** 가족 연결 QR이 있는지. 옛 에이전트는 이 값을 안 준다 */
+  join_qr?: boolean;
   last_quick_reply: LastQuickReply | null;
 }
 
@@ -55,6 +57,11 @@ export interface SoundStatus {
 /** 인쇄한 편지 이미지(PNG) 주소 */
 export function letterImageUrl(baseURL: string, letterId: number): string {
   return `${baseURL.replace(/\/$/, '')}/letters/${letterId}/image`;
+}
+
+/** 가족 연결 QR 이미지(PNG) 주소 */
+export function joinQrUrl(baseURL: string): string {
+  return `${baseURL.replace(/\/$/, '')}/join-qr`;
 }
 
 interface PressResponse {

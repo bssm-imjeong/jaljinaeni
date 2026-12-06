@@ -7,3 +7,5 @@ fastapi==0.121.3
 uvicorn==0.38.0
 # 아케이드 버튼·LED (핀 팩토리 lgpio는 파이에서만 kiosk/install.sh가 설치)
 gpiozero==2.0.1
+# 가족 연결 QR (python-escpos가 이미 쓰는 패키지)
+qrcode==8.2

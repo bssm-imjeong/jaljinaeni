@@ -65,6 +65,8 @@ class Config:
     local_api_host: str
     local_api_port: int
     local_api_allowed_origins: tuple[str, ...]
+    # 가족 연결 QR에 넣는 주소 (https://.../join/{등록 코드}). 없으면 QR을 보여주지 않는다
+    join_url: str | None
 
     @property
     def device_ws_url(self) -> str:
@@ -92,4 +94,5 @@ def load_config() -> Config:
         local_api_host=os.getenv("LOCAL_API_HOST", "").strip() or "127.0.0.1",
         local_api_port=_int_env("LOCAL_API_PORT", 8765),
         local_api_allowed_origins=_list_env("LOCAL_API_ALLOWED_ORIGINS", DEFAULT_LOCAL_API_ALLOWED_ORIGINS),
+        join_url=os.getenv("JOIN_URL", "").strip() or None,
     )

@@ -4,6 +4,7 @@ import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 
 import {
   DEFAULT_LOCAL_API_URL,
+  joinQrUrl,
   letterImageUrl,
   type LastQuickReply,
   type LocalStatus,
@@ -20,7 +21,7 @@ import { clockFormat, dateWithWeekdayFormat, relativeDateTime, relativeDay } fro
  * /device/:deviceId 우체통 화면 (라즈베리파이 7인치 세로 600×1024 키오스크)
  * 피그마 "우체통 화면" A~D 프레임을 따른다.
  *
- * - A 평소: 큰 시계, "새 편지가 없어요"
+ * - A 평소: 큰 시계, "새 편지가 없어요", 가족 연결 QR (에이전트에 JOIN_URL이 있을 때)
  * - B 편지 왔어요: 편지 내용, 다 읽었어요, 답장 버튼 3개
  * - C 답장 보냈어요: 10초 뒤 자동으로 처음 화면
  * - D 종이가 다 떨어졌어요: 종이 넣었어요
@@ -105,7 +106,12 @@ export function MailboxPage() {
       />
     );
   } else {
-    screen = <IdleScreen lastQuickReply={status.last_quick_reply} />;
+    screen = (
+      <IdleScreen
+        lastQuickReply={status.last_quick_reply}
+        joinQrImageUrl={status.join_qr ? joinQrUrl(localApiUrl) : null}
+      />
+    );
   }
 
   return (
@@ -148,8 +154,15 @@ function TopBar({ connected, showClock }: { connected: boolean; showClock: boole
 
 // ---- A 평소 ----
 
-function IdleScreen({ lastQuickReply }: { lastQuickReply: LastQuickReply | null }) {
+interface IdleScreenProps {
+  lastQuickReply: LastQuickReply | null;
+  /** 가족이 폰으로 찍어 이 우체통에 등록하는 QR. null이면 안 보여준다 */
+  joinQrImageUrl: string | null;
+}
+
+function IdleScreen({ lastQuickReply, joinQrImageUrl }: IdleScreenProps) {
   const now = useNow();
+  const [qrFailed, setQrFailed] = useState(false);
   return (
     <section className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
@@ -164,6 +177,22 @@ function IdleScreen({ lastQuickReply }: { lastQuickReply: LastQuickReply | null 
         <p className="mt-2 text-[36px] font-extrabold">새 편지가 없어요</p>
         <p className="text-[26px] text-cocoa-soft">편지가 오면 종이로 나와요</p>
       </div>
+
+      {/* 가로 화면(600px 높이)에는 들어갈 자리가 없어서 세로 화면에서만 보여준다 */}
+      {joinQrImageUrl && !qrFailed && (
+        <div className="mt-4 flex items-center gap-5 rounded-3xl bg-paper p-4 [@media(max-height:800px)]:hidden shadow-[0_2px_12px_rgba(74,50,40,0.06)]">
+          <img
+            src={joinQrImageUrl}
+            alt="가족 연결 QR"
+            onError={() => setQrFailed(true)}
+            className="size-[225px] shrink-0 rounded-2xl bg-white [image-rendering:pixelated]"
+          />
+          <div className="break-keep">
+            <p className="text-[32px] font-extrabold">가족 연결</p>
+            <p className="mt-2 text-[24px] leading-snug text-cocoa-soft">휴대폰으로 찍으면 편지를 보낼 수 있어요</p>
+          </div>
+        </div>
+      )}
 
       <p className="mt-6 h-8 text-center text-[22px] text-cocoa-soft">
         {lastQuickReply &&

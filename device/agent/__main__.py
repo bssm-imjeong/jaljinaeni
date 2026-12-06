@@ -71,6 +71,7 @@ async def main() -> None:
         allowed_origins=config.local_api_allowed_origins,
         sound=sound,
         printer_mode=config.printer_mode,
+        join_url=config.join_url,
     )
     local_api_server = uvicorn.Server(
         uvicorn.Config(
