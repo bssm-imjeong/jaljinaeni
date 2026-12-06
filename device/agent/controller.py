@@ -7,7 +7,8 @@ new_letter를 받으면:
 4. 실패하면 `error`를 보내고 30초 뒤 다시 한다. 3번 실패하면 그 편지는 멈춘다.
    서버에는 printed_at이 비어 있으므로 다음 재연결(hello) 때 다시 받는다.
 
-깃발, LED, 소리는 아직 없다. 인쇄가 끝나면 `on_letter_printed`를 부르니 거기에 붙이면 된다.
+LED, 소리, 아케이드 버튼은 hardware.py가 붙인다. 인쇄가 끝나면 `on_letter_printed`, 버튼이 눌려
+서버로 보내지면 `on_pressed`를 부른다. 인쇄한 편지 이미지(PNG)는 `letter_image(id)`로 화면에 보여준다.
 
 화면 버튼(로컬 API, local_api.py)이 누르면:
 - `press_quick_reply`: `quick_reply`를 보낸다. 서버가 읽음 처리도 같이 하므로 `read`는 따로 보내지 않는다.
@@ -22,6 +23,7 @@ new_letter를 받으면:
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import time
 from collections import OrderedDict
@@ -91,6 +93,10 @@ class MailboxController:
         self._waiting_ids: set[int] = set()
         self._printed_ids: OrderedDict[int, None] = OrderedDict()
         self.on_letter_printed: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+        # 버튼(아케이드·화면)이 눌려서 보냈거나 모아 뒀을 때. 인자는 "quick_reply:love" / "read"
+        self.on_pressed: Callable[[str], Awaitable[None]] | None = None
+        # 인쇄한 편지 이미지 PNG (화면 미리보기용). 최근 것만 둔다
+        self._letter_images: OrderedDict[int, bytes] = OrderedDict()
         self._button_cooldown = button_cooldown
         self._clock = clock
         self._last_press_at: float | None = None
@@ -162,7 +168,9 @@ class MailboxController:
                 self._remember_printed(letter_id)
                 self._remember_unread(data)
                 logger.info("printed letter %s", letter_id)
-                await self._send("printed", {"letter_id": letter_id})
+                # 시연 편지(local_api /demo/letter)는 서버에 없는 편지라 알리지 않는다
+                if not data.get("demo"):
+                    await self._send("printed", {"letter_id": letter_id})
                 if self.on_letter_printed is not None:
                     await self.on_letter_printed(data)
                 return
@@ -180,7 +188,8 @@ class MailboxController:
             }
             if detail:
                 error_data["detail"] = detail
-            await self._send("error", error_data)
+            if not data.get("demo"):
+                await self._send("error", error_data)
             if not gave_up:
                 await asyncio.sleep(self._retry_delay)
 
@@ -197,6 +206,7 @@ class MailboxController:
 
         result: PrintResult = await asyncio.to_thread(self._printer.print_image, image)
         if result.ok:
+            self._remember_image(data["id"], image)
             return None, None
         return result.error_code, None
 
@@ -204,6 +214,21 @@ class MailboxController:
         self._printed_ids[letter_id] = None
         while len(self._printed_ids) > REMEMBERED_PRINTED_LETTERS:
             self._printed_ids.popitem(last=False)
+
+    def _remember_image(self, letter_id: int, image: Any) -> None:
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        self._letter_images[letter_id] = buffer.getvalue()
+        while len(self._letter_images) > REMEMBERED_UNREAD_LETTERS:
+            self._letter_images.popitem(last=False)
+
+    def letter_image(self, letter_id: int) -> bytes | None:
+        """인쇄한 편지 이미지 PNG. 없으면 None"""
+        return self._letter_images.get(letter_id)
+
+    @property
+    def has_unread(self) -> bool:
+        return bool(self._unread_letters)
 
     def _remember_unread(self, data: dict[str, Any]) -> None:
         self._unread_letters.append(
@@ -259,16 +284,16 @@ class MailboxController:
         """화면의 답장 버튼. PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED 를 돌려준다."""
         if reply not in QUICK_REPLIES:
             raise ValueError(f"unknown quick reply: {reply!r}")
-        result = await self._press("quick_reply", {"reply": reply})
+        result = await self._press("quick_reply", {"reply": reply}, label=f"quick_reply:{reply}")
         if result != PRESS_IGNORED:
             self._last_quick_reply = {"reply": reply, "pressed_at": _utc_now_iso()}
         return result
 
     async def press_read(self) -> str:
         """화면의 "다 읽었어요" 버튼. PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED 를 돌려준다."""
-        return await self._press("read", {"source": "button"})
+        return await self._press("read", {"source": "button"}, label="read")
 
-    async def _press(self, event: str, data: dict[str, Any]) -> str:
+    async def _press(self, event: str, data: dict[str, Any], label: str) -> str:
         now = self._clock()
         if self._last_press_at is not None and now - self._last_press_at < self._button_cooldown:
             logger.info("button %s ignored (pressed again within %.0fs)", event, self._button_cooldown)
@@ -279,4 +304,9 @@ class MailboxController:
         self._unread_letters.clear()
         sent = await self._send(event, data, buffer_if_offline=True)
         logger.info("button %s %s", event, "sent" if sent else "queued (offline)")
+        if self.on_pressed is not None:
+            try:
+                await self.on_pressed(label)
+            except Exception:
+                logger.exception("on_pressed failed")
         return PRESS_SENT if sent else PRESS_QUEUED

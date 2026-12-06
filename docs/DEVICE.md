@@ -203,12 +203,46 @@ SERVER_WS_URL=wss://서버주소/ws/device
 PRINTER_VID=0x0000
 PRINTER_PID=0x0000
 PRINTER_DEVICE_FILE=           # USB로 안 열리면 /dev/usb/lp0
-FLAG_UP_ANGLE=90
-FLAG_DOWN_ANGLE=0
+PRINTER_MODE=file             # file / escpos / cups
+PRINTER_CUPS_NAME=             # cups일 때 lpstat -p 이름. 비우면 기본 프린터
 MOCK_HARDWARE=0
+SOUND_DEVICE=                  # 안내음 출력 (aplay -l). 비우면 기본
 ```
 
-`MOCK_HARDWARE=1`이면 GPIO와 프린터 대신 로그만 찍는다. 인쇄할 이미지는 `device/out/`에 PNG로 저장된다. 부품이 오기 전이나 노트북에서 서버 연동을 테스트할 때 쓴다.
+### 인쇄 방식 (`PRINTER_MODE`)
+
+| 값 | 쓰는 때 | 동작 |
+|---|---|---|
+| `file` (기본) | 감열 프린터가 없을 때, 시연 | `device/out/`에 PNG 저장. 우체통 화면에 그 종이 편지 이미지를 보여준다 |
+| `escpos` | Bisofice 58mm 감열 프린터 | python-escpos USB 또는 `PRINTER_DEVICE_FILE` |
+| `cups` | 실습실 일반 프린터 (A4) | 384px 편지를 4배로 키워 A4 PDF로 만들고 `lp`로 보낸다. 길면 여러 장. 보낸 PDF는 `device/out/`에 남긴다 |
+
+cups 준비 (파이에서 한 번):
+
+```bash
+sudo apt install cups && sudo usermod -aG lpadmin ubuntu
+# 프린터 USB 연결 후 (또는 http://localhost:631 에서 추가)
+lpinfo -v                                   # 장치 주소 확인
+sudo lpadmin -p lab -E -v <장치주소> -m everywhere   # 안 되면 -m 생략하고 웹(631)에서 드라이버 선택
+lpstat -p                                   # lab이 보이면 PRINTER_CUPS_NAME=lab
+```
+
+`MOCK_HARDWARE=1`이면 아케이드 버튼·LED(GPIO) 없이 로그만 찍는다 (노트북). 인쇄는 `PRINTER_MODE`가 따로 정한다.
+
+### 버튼·LED·안내음 (`agent/hardware.py`)
+
+- 아케이드 버튼 GPIO5/6/13 → 고마워/사랑해/보고싶어 답장. 화면 버튼과 같은 3초 쿨다운.
+- 편지 인쇄 끝 → LED(GPIO23) 켬 + `letter_arrived` 안내음. 답장하면 LED 끔 + `reply_*` 안내음.
+- 안내음은 `device/assets/sounds/` (README 참고). 배선 확인: `python -m scripts.test_gpio`
+
+### 시연 (서버·프린터 없이)
+
+```bash
+curl -X POST localhost:8765/demo/letter -H 'Content-Type: application/json' \
+  -d '{"sender_name":"BSSM2","content":"잘 지내니?"}'
+```
+
+우체통에 편지가 온 것처럼 인쇄(가짜)·화면·LED·소리가 나온다. 이 편지는 서버에 `printed`를 보내지 않는다. 답장 버튼은 진짜로 서버에 보낸다.
 
 ## 10. 전원
 
@@ -224,10 +258,12 @@ MOCK_HARDWARE=0
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/` | 살아 있는지. `{"ok": true, "device_id": "mailbox-a"}` |
-| GET | `/status` | `connected`(서버 연결), `printer_ok`, `print_failed`(마지막 인쇄 실패), `waiting_letter_count`(인쇄 기다리는 편지 수), `unread_letters`(인쇄했고 안 읽은 편지, 오래된 순), `last_quick_reply`(마지막 버튼 답장 `{reply, pressed_at}`) |
+| GET | `/status` | `connected`(서버 연결), `printer_ok`, `print_failed`(마지막 인쇄 실패), `waiting_letter_count`(인쇄 기다리는 편지 수), `unread_letters`(인쇄했고 안 읽은 편지, 오래된 순), `last_quick_reply`(마지막 버튼 답장 `{reply, pressed_at}`), `printer_mode` |
 | POST | `/quick-reply` | `{"reply": "thanks" \| "love" \| "miss"}` → 서버에 `quick_reply` |
 | POST | `/read` | "다 읽었어요" → 서버에 `read` (`source: button`) |
 | POST | `/printer/retry` | "종이 넣었어요" → 3번 실패해서 멈춘 편지를 다시 인쇄. `{"retried": 1}` |
+| GET | `/letters/{id}/image` | 인쇄한 편지 이미지 PNG (최근 10통). `printer_mode`가 `file`이면 화면이 이걸 보여준다 |
+| POST | `/demo/letter` | 시연 편지 주입 `{"sender_name", "content"}` → `{"id"}` |
 
 - 버튼 응답은 `{"result": "sent" | "queued" | "ignored"}`. `queued`는 연결이 없어 모아 둔 것(최대 10개), `ignored`는 3초 안에 또 누른 것이다.
 - 답장이나 읽음을 누르면 `unread_letters`가 비워진다. 서버도 그 우체통이 받은 편지를 모두 읽음으로 바꾼다.

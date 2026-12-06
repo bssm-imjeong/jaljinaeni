@@ -1,13 +1,20 @@
 """감열 프린터 출력 (docs/DEVICE.md 4장)
 
 밖에는 `Printer.print_image(img) -> PrintResult`와 `Printer.is_ready()`만 내놓는다.
-연결 방식(USB / /dev/usb/lp0 / 블루투스)이 바뀌어도 다른 코드는 고치지 않게 하기 위해서다.
+연결 방식이 바뀌어도 다른 코드는 고치지 않게 하기 위해서다. .env의 PRINTER_MODE로 고른다.
+
+- file   (기본) 인쇄 대신 PNG로 저장한다. 감열 프린터가 없을 때 시연용. 화면에는 편지 이미지가 나온다
+- escpos  Bisofice 58mm USB 감열 프린터 (python-escpos, 또는 /dev/usb/lp0)
+- cups    실습실 일반 프린터 (A4). 편지 이미지를 A4 PDF로 만들어 `lp`로 보낸다
 python-escpos는 블로킹 호출이라 에이전트에서는 asyncio.to_thread로 부른다.
 """
 
 from __future__ import annotations
 
 import logging
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -98,8 +105,8 @@ class EscposPrinter:
                 logger.debug("printer close failed", exc_info=True)
 
 
-class MockPrinter:
-    """MOCK_HARDWARE=1: 인쇄 대신 PNG로 저장하고 로그만 찍는다."""
+class FilePrinter:
+    """PRINTER_MODE=file: 인쇄 대신 PNG로 저장하고 로그만 찍는다."""
 
     def __init__(self, output_dir: Path) -> None:
         self._output_dir = output_dir
@@ -112,4 +119,87 @@ class MockPrinter:
         path = self._output_dir / f"print_{datetime.now():%Y%m%d_%H%M%S_%f}.png"
         image.save(path)
         logger.info("mock printed %dx%d -> %s", image.width, image.height, path)
+        return PrintResult.success()
+
+
+# 예전 이름 (MOCK_HARDWARE=1)
+MockPrinter = FilePrinter
+
+
+# A4 300dpi
+A4_WIDTH_PX = 2480
+A4_HEIGHT_PX = 3508
+A4_DPI = 300
+A4_MARGIN_PX = 236  # 약 2cm
+# 384px 편지를 4배로 키운다 → 1536px ≈ 13cm 폭. 감열지보다 크게 나와서 어르신이 읽기 쉽다
+A4_SCALE = 4
+
+
+def letter_to_a4_pages(image: Image.Image, scale: int = A4_SCALE) -> list[Image.Image]:
+    """384px 폭 편지 이미지를 A4 페이지(흰 바탕, 가운데 정렬)들로 나눈다. 길면 여러 장."""
+    gray = image.convert("L")
+    big = gray.resize((gray.width * scale, gray.height * scale), Image.Resampling.NEAREST)
+    usable_height = A4_HEIGHT_PX - A4_MARGIN_PX * 2
+    pages: list[Image.Image] = []
+    for top in range(0, big.height, usable_height):
+        part = big.crop((0, top, big.width, min(top + usable_height, big.height)))
+        page = Image.new("L", (A4_WIDTH_PX, A4_HEIGHT_PX), 255)
+        page.paste(part, ((A4_WIDTH_PX - part.width) // 2, A4_MARGIN_PX))
+        pages.append(page)
+    return pages
+
+
+def save_a4_pdf(image: Image.Image, path: Path) -> int:
+    """A4 PDF로 저장하고 쪽수를 돌려준다."""
+    pages = letter_to_a4_pages(image)
+    pages[0].save(path, "PDF", resolution=A4_DPI, save_all=True, append_images=pages[1:])
+    return len(pages)
+
+
+class CupsPrinter:
+    """PRINTER_MODE=cups: 실습실 일반 프린터. CUPS에 등록된 프린터로 `lp`를 부른다.
+
+    파이에서 한 번만: sudo apt install cups && sudo usermod -aG lpadmin ubuntu
+    프린터 등록 후 `lpstat -p`에 나오는 이름을 PRINTER_CUPS_NAME에 적는다. 비우면 기본 프린터.
+    """
+
+    def __init__(self, printer_name: str | None = None, keep_dir: Path | None = None) -> None:
+        self._printer_name = printer_name
+        self._keep_dir = keep_dir  # 보낸 PDF를 남겨 둘 폴더 (확인용)
+
+    def _lp_command(self, path: Path) -> list[str]:
+        cmd = ["lp"]
+        if self._printer_name:
+            cmd += ["-d", self._printer_name]
+        return [*cmd, "-o", "media=A4", "-o", "fit-to-page", str(path)]
+
+    def is_ready(self) -> bool:
+        if shutil.which("lp") is None:
+            return False
+        cmd = ["lpstat", "-p", self._printer_name] if self._printer_name else ["lpstat", "-d"]
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return done.returncode == 0 and "disabled" not in done.stdout
+
+    def print_image(self, image: Image.Image) -> PrintResult:
+        if shutil.which("lp") is None:
+            logger.error("lp not found (sudo apt install cups-client)")
+            return PrintResult.failure("printer_offline")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / f"letter_{datetime.now():%Y%m%d_%H%M%S}.pdf"
+            pages = save_a4_pdf(image, path)
+            if self._keep_dir:
+                self._keep_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy(path, self._keep_dir / path.name)
+            try:
+                done = subprocess.run(self._lp_command(path), capture_output=True, text=True, timeout=30)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                logger.error("lp failed: %s", error)
+                return PrintResult.failure("printer_offline")
+        if done.returncode != 0:
+            logger.error("lp failed: %s", done.stderr.strip())
+            return PrintResult.failure("printer_offline")
+        logger.info("sent %d page(s) to cups: %s", pages, done.stdout.strip())
         return PrintResult.success()

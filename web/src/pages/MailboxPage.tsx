@@ -4,6 +4,7 @@ import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 
 import {
   DEFAULT_LOCAL_API_URL,
+  letterImageUrl,
   type LastQuickReply,
   type LocalStatus,
   type QuickReply,
@@ -90,6 +91,8 @@ export function MailboxPage() {
     screen = (
       <LetterArrivedScreen
         letters={status.unread_letters}
+        // 프린터가 없으면(file) 인쇄될 종이 편지를 화면에 그대로 보여준다
+        paperImageUrl={status.printer_mode === 'file' ? letterImageUrl(localApiUrl, latest.id) : null}
         ownerName={ownerOfMailbox(mailboxName)}
         isPressing={isPressing}
         onRead={() => press({ kind: 'read' })}
@@ -174,16 +177,20 @@ function IdleScreen({ lastQuickReply }: { lastQuickReply: LastQuickReply | null 
 
 interface LetterArrivedScreenProps {
   letters: UnreadLetter[];
+  /** 프린터 대신 보여줄 종이 편지 이미지. null이면 글자로 보여준다 */
+  paperImageUrl: string | null;
   ownerName: string;
   isPressing: boolean;
   onRead: () => void;
   onReply: (reply: QuickReply) => void;
 }
 
-function LetterArrivedScreen({ letters, ownerName, isPressing, onRead, onReply }: LetterArrivedScreenProps) {
+function LetterArrivedScreen({ letters, paperImageUrl, ownerName, isPressing, onRead, onReply }: LetterArrivedScreenProps) {
   // 가장 최근 편지를 보여준다. 종이로는 모두 인쇄돼 있다.
   const latest = letters[letters.length - 1];
   const isQuick = latest.type === 'quick';
+  const [paperFailedUrl, setPaperFailedUrl] = useState<string | null>(null);
+  const showPaper = paperImageUrl !== null && paperFailedUrl !== paperImageUrl;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col pt-5">
@@ -198,13 +205,24 @@ function LetterArrivedScreen({ letters, ownerName, isPressing, onRead, onReply }
             {isQuick ? `${latest.sender_name}에서 보냈어요` : `${withSubject(latest.sender_name)} 보냈어요`}
           </p>
         )}
-        <p
-          className={`mt-5 min-h-0 flex-1 overflow-y-auto break-keep whitespace-pre-wrap ${
-            isQuick ? 'flex items-center justify-center font-display text-[72px]' : 'text-[36px] leading-[1.45] font-extrabold'
-          }`}
-        >
-          {latest.content}
-        </p>
+        {showPaper ? (
+          <div className="mt-5 min-h-0 flex-1 overflow-y-auto">
+            <img
+              src={paperImageUrl}
+              alt={latest.content}
+              onError={() => setPaperFailedUrl(paperImageUrl)}
+              className="mx-auto w-full max-w-[480px] border-2 border-dashed border-cocoa-soft bg-white [image-rendering:pixelated]"
+            />
+          </div>
+        ) : (
+          <p
+            className={`mt-5 min-h-0 flex-1 overflow-y-auto break-keep whitespace-pre-wrap ${
+              isQuick ? 'flex items-center justify-center font-display text-[72px]' : 'text-[36px] leading-[1.45] font-extrabold'
+            }`}
+          >
+            {latest.content}
+          </p>
+        )}
         {latest.created_at && (
           <p className="mt-3 text-[22px] text-cocoa-soft">{relativeDateTime(new Date(latest.created_at))}</p>
         )}

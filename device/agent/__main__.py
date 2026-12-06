@@ -14,7 +14,8 @@ import uvicorn
 from agent.config import DEVICE_DIR, Config, load_config
 from agent.controller import MailboxController
 from agent.local_api import create_local_api
-from agent.printer import EscposPrinter, MockPrinter, Printer
+from agent.hardware import MailboxHardware
+from agent.printer import CupsPrinter, EscposPrinter, FilePrinter, Printer
 from agent.sound import SoundPlayer, run_sound_command
 from agent.ws_client import ServerConnection
 
@@ -23,16 +24,24 @@ logger = logging.getLogger("agent")
 
 
 def create_printer(config: Config) -> Printer:
-    if config.mock_hardware:
-        return MockPrinter(DEVICE_DIR / "out")
-    return EscposPrinter(config.printer_vendor_id, config.printer_product_id, config.printer_device_file)
+    """PRINTER_MODE: file(기본, PNG 저장) / escpos(감열 프린터) / cups(실습실 A4 프린터)"""
+    if config.printer_mode == "escpos":
+        return EscposPrinter(config.printer_vendor_id, config.printer_product_id, config.printer_device_file)
+    if config.printer_mode == "cups":
+        return CupsPrinter(config.printer_cups_name, keep_dir=DEVICE_DIR / "out")
+    return FilePrinter(DEVICE_DIR / "out")
 
 
 async def main() -> None:
     config = load_config()
-    logger.info("starting agent for %s (mock_hardware=%s)", config.device_id, config.mock_hardware)
+    logger.info(
+        "starting agent for %s (printer=%s, mock_hardware=%s)",
+        config.device_id, config.printer_mode, config.mock_hardware,
+    )
 
     controller = MailboxController(create_printer(config))
+    hardware = MailboxHardware(controller, use_gpio=not config.mock_hardware)
+    hardware.attach()
     sound = SoundPlayer()
     background_tasks: set[asyncio.Task[None]] = set()
 
@@ -61,6 +70,7 @@ async def main() -> None:
         is_connected=connection.connected.is_set,
         allowed_origins=config.local_api_allowed_origins,
         sound=sound,
+        printer_mode=config.printer_mode,
     )
     local_api_server = uvicorn.Server(
         uvicorn.Config(

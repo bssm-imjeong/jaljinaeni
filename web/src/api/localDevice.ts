@@ -37,6 +37,8 @@ export interface LocalStatus {
   /** 인쇄를 기다리는 편지 수 */
   waiting_letter_count: number;
   unread_letters: UnreadLetter[];
+  /** file: 프린터 없이 PNG 저장(시연용, 화면에 종이 편지를 보여준다) / escpos: 감열 프린터 / cups: A4 프린터 */
+  printer_mode?: 'file' | 'escpos' | 'cups';
   last_quick_reply: LastQuickReply | null;
 }
 
@@ -48,6 +50,11 @@ export interface SoundStatus {
   volume: number;
   /** mpg123 오류 메시지. 없으면 빈 문자열 */
   error: string;
+}
+
+/** 인쇄한 편지 이미지(PNG) 주소 */
+export function letterImageUrl(baseURL: string, letterId: number): string {
+  return `${baseURL.replace(/\/$/, '')}/letters/${letterId}/image`;
 }
 
 interface PressResponse {
