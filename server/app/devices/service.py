@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import utc_now
-from app.devices.model import Device, DeviceMember
+from app.devices.model import Device, DeviceMember, Resident
 from app.letters.model import Letter
 
 
@@ -53,3 +53,13 @@ def join_device(db: Session, join_code: str, user_id: int) -> Device | None:
         db.add(DeviceMember(device_id=device.id, user_id=user_id))
         db.commit()
     return device
+
+
+def list_residents(db: Session, device_id: str) -> list[Resident]:
+    """이 우체통의 어르신을 화면 순서대로"""
+    statement = (
+        select(Resident)
+        .where(Resident.device_id == device_id)
+        .order_by(Resident.sort_order, Resident.id)
+    )
+    return list(db.scalars(statement))

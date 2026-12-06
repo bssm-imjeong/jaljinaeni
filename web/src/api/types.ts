@@ -52,9 +52,17 @@ export interface DeviceAlert {
   sent_at: string;
 }
 
+/** 우체통을 같이 쓰는 어르신 (docs/DB.md residents) */
+export interface Resident {
+  id: number;
+  name: string;
+}
+
 export interface Device {
   id: string;
   name: string;
+  /** 화면 순서대로. 정하지 않은 우체통은 빈 목록 */
+  residents: Resident[];
   pair: PairDevice | null;
   online: boolean;
   last_seen: string | null;

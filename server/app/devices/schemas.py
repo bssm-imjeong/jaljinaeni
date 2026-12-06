@@ -25,11 +25,22 @@ class DeviceAlertResponse(BaseModel):
     sent_at: datetime
 
 
+class ResidentResponse(BaseModel):
+    """우체통을 같이 쓰는 어르신"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+
+
 class DeviceResponse(BaseModel):
-    """우체통 상태 응답 (GET /api/devices/{device_id})"""
+    """우체통 정보 응답 (GET /api/devices/{device_id})"""
 
     id: str
     name: str
+    # 화면 순서대로. 아직 등록하지 않은 우체통은 빈 목록이다
+    residents: list[ResidentResponse]
     pair: PairDeviceResponse | None
     online: bool
     last_seen: datetime | None

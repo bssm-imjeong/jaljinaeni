@@ -35,6 +35,8 @@ def test_get_device_returns_device_and_pair(client, login):
     assert body["online"] is False
     assert body["last_seen"] is None
     assert body["alerts"] == []
+    # 어르신을 정하지 않은 우체통은 빈 목록이다.
+    assert body["residents"] == []
     assert body["pair"] == {
         "id": "mailbox-a",
         "name": "할머니 우체통",
@@ -108,3 +110,17 @@ def test_get_device_permissions(client, login):
     response = client.get("/api/devices/mailbox-a")
 
     assert response.status_code == 403
+
+
+def test_get_device_lists_residents_in_screen_order(client, db, login):
+    from app.devices.model import Resident
+
+    db.add(Resident(device_id="mailbox-a", name="이모할머니", sort_order=5))
+    db.commit()
+    login()
+
+    residents = client.get("/api/devices/mailbox-a").json()["residents"]
+
+    # seed: 할머니(0), 할아버지(1). 그 뒤에 새로 넣은 어르신
+    assert [resident["name"] for resident in residents] == ["할머니", "할아버지", "이모할머니"]
+    assert all(isinstance(resident["id"], int) for resident in residents)

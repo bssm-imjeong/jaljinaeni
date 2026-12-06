@@ -2,8 +2,8 @@
 
 from app.admin.model import DeviceError
 from app.alerts.model import Alert
-from app.devices.model import Device, DeviceMember
+from app.devices.model import Device, DeviceMember, Resident
 from app.letters.model import Letter
 from app.users.model import User
 
-__all__ = ["Alert", "Device", "DeviceError", "DeviceMember", "Letter", "User"]
+__all__ = ["Alert", "Device", "DeviceError", "DeviceMember", "Letter", "Resident", "User"]

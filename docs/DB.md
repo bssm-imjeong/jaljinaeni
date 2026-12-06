@@ -15,6 +15,7 @@ devices 1 ── N letters (from_device)
 devices 1 ── N letters (to_device)
 users   1 ── N letters (from_user_id)
 devices N ── N users (device_members: 우체통에 등록한 가족)
+devices 1 ── N residents (우체통을 같이 쓰는 어르신)
 devices 1 ── N alerts
 letters 1 ── N alerts
 devices.pair_id ── devices.id (서로를 가리킴)
@@ -31,6 +32,22 @@ devices.pair_id ── devices.id (서로를 가리킴)
 | `pair_id` | TEXT, FK → devices.id, NULL | 가족 우체통(B)과의 짝. 새 설계에서는 쓰지 않고 남겨 둔다 |
 | `last_seen` | TIMESTAMPTZ, NULL | 마지막 heartbeat 시각 |
 | `join_code` | TEXT, 고유, NULL | 가족이 우체통 QR로 등록할 때 쓰는 코드 (무작위 43자). 새 우체통이면 자동으로 만든다 |
+
+## residents
+
+우체통을 같이 쓰는 어르신 (SPEC "어르신(resident)"). 우체통마다 1명 이상이다. 로그인은 없고, 우체통 화면에서 이름 버튼으로 고른다.
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `id` | INTEGER, PK | 자동 증가 |
+| `device_id` | TEXT, FK → devices.id | 어느 우체통의 어르신인지. 인덱스 있음 |
+| `name` | TEXT (20자) | 호칭. 화면 버튼과 인쇄 머리말("할머니께")에 쓴다 (예: 할머니, 할아버지) |
+| `sort_order` | INTEGER | 화면에 놓는 순서. 작은 것부터 |
+| `created_at` | TIMESTAMPTZ | |
+
+- 한 우체통 안에서 이름은 겹치지 않는다 (`device_id`, `name` 고유).
+- 지금은 `seed.py`로 넣는다. 관리자 페이지에서 고치는 기능은 아래 "바뀔 테이블"과 API.md "바뀔 API"에 있다.
+- 어르신이 한 명도 없는 우체통은 "한 명"으로 보고 받는 분을 묻지 않는다.
 
 ## users
 
@@ -117,7 +134,7 @@ devices.pair_id ── devices.id (서로를 가리킴)
 ## 초기 데이터
 
 ```
-mailbox-a  할머니 우체통    pair: mailbox-b
+mailbox-a  할머니 우체통    pair: mailbox-b   어르신: 할머니, 할아버지
 mailbox-b  가족 우체통      pair: mailbox-a
 ```
 
@@ -144,6 +161,11 @@ mailbox-b  가족 우체통      pair: mailbox-a
 |---|---|---|
 | `devices` | 추가 | `token_hash` text NULL (장치 토큰 SHA-256) |
 | `letters` | 추가·변경 | `type`에 `handwriting`, `image_path` 사용 (손글씨 PNG). 우체통 → 가족 편지는 `from_device`만 있고 `to_device`는 NULL |
+| `letters` | 추가 (어르신) | `to_resident_id` FK residents NULL: 받는 분. NULL이면 "모두에게". 가족 편지에만 쓴다 |
+| `letters` | 추가 (어르신) | `from_resident_id` FK residents NULL: 답장·손글씨를 보낸 어르신. 고르지 않았으면 NULL ("우리 집") |
+| `letters` | 추가 (어르신) | `read_by_resident_id` FK residents NULL: 읽은 어르신. NULL이면 "둘 다" 또는 모름 (아래 규칙) |
 
+- 누가 읽었나 (SPEC F4): 화면 "다 읽었어요"에서 고른 사람, 답장 버튼이면 답장을 고른 사람, 센서면 그 편지의 받는 분(`to_resident_id`)을 넣는다. "둘 다"를 고르거나 모르면 NULL이다. 어르신이 한 명이면 그 사람을 넣는다.
+- 받는 분이 정해진 편지의 안부 알림은 그 사람 이름으로 낸다 (SPEC F6, "할아버지가 2일째 편지를 안 읽으셨어요").
 - 가족 각자 읽음(`letter_reads`)은 이번에 만들지 않는다. 어르신 편지의 `read_at`은 가족 중 누군가 연 시각이다.
 - 손글씨 PNG는 서버 도커 볼륨 `/data/images/{letter_id}.png`에 저장한다. `compose.yaml`에 볼륨을 추가해야 한다.
