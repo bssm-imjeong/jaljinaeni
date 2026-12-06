@@ -217,15 +217,14 @@ SOUND_DEVICE=                  # 안내음 출력 (aplay -l). 비우면 기본
 | `escpos` | Bisofice 58mm 감열 프린터 | python-escpos USB 또는 `PRINTER_DEVICE_FILE` |
 | `cups` | 실습실 일반 프린터 (A4) | 384px 편지를 4배로 키워 A4 PDF로 만들고 `lp`로 보낸다. 길면 여러 장. 보낸 PDF는 `device/out/`에 남긴다 |
 
-cups 준비 (파이에서 한 번):
+cups 준비 (파이에서, 프린터를 USB로 꽂고):
 
 ```bash
-sudo apt install cups && sudo usermod -aG lpadmin ubuntu
-# 프린터 USB 연결 후 (또는 http://localhost:631 에서 추가)
-lpinfo -v                                   # 장치 주소 확인
-sudo lpadmin -p lab -E -v <장치주소> -m everywhere   # 안 되면 -m 생략하고 웹(631)에서 드라이버 선택
-lpstat -p                                   # lab이 보이면 PRINTER_CUPS_NAME=lab
+bash device/scripts/setup_printer.sh
 ```
+
+CUPS·드라이버 설치, 프린터 등록(`lab`), 인쇄 설정 변경, 에이전트 재시작까지 한다. 프린터 없이 미리 실행하면 설치만 한다.
+주소가 여러 개거나 네트워크 프린터면 주소를 붙여 실행하고, 프린터 없이 시연하려면 `--off`를 붙인다 (`PRINTER_MODE=file`).
 
 `MOCK_HARDWARE=1`이면 아케이드 버튼·LED(GPIO) 없이 로그만 찍는다 (노트북). 인쇄는 `PRINTER_MODE`가 따로 정한다.
 
