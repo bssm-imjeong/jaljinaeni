@@ -207,6 +207,7 @@ PRINTER_MODE=file             # file / escpos / cups
 PRINTER_CUPS_NAME=             # cups일 때 lpstat -p 이름. 비우면 기본 프린터
 MOCK_HARDWARE=0
 SOUND_DEVICE=                  # 안내음 출력 (aplay -l). 비우면 기본
+JOIN_URL=                      # 가족 연결 QR 주소 https://.../join/{등록 코드}. 비우면 QR 안 뜸
 ```
 
 ### 인쇄 방식 (`PRINTER_MODE`)
@@ -257,11 +258,12 @@ curl -X POST localhost:8765/demo/letter -H 'Content-Type: application/json' \
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/` | 살아 있는지. `{"ok": true, "device_id": "mailbox-a"}` |
-| GET | `/status` | `connected`(서버 연결), `printer_ok`, `print_failed`(마지막 인쇄 실패), `waiting_letter_count`(인쇄 기다리는 편지 수), `unread_letters`(인쇄했고 안 읽은 편지, 오래된 순), `last_quick_reply`(마지막 버튼 답장 `{reply, pressed_at}`), `printer_mode` |
+| GET | `/status` | `connected`(서버 연결), `printer_ok`, `print_failed`(마지막 인쇄 실패), `waiting_letter_count`(인쇄 기다리는 편지 수), `unread_letters`(인쇄했고 안 읽은 편지, 오래된 순), `last_quick_reply`(마지막 버튼 답장 `{reply, pressed_at}`), `printer_mode`, `join_qr`(가족 연결 QR이 있는지) |
 | POST | `/quick-reply` | `{"reply": "thanks" \| "love" \| "miss"}` → 서버에 `quick_reply` |
 | POST | `/read` | "다 읽었어요" → 서버에 `read` (`source: button`) |
 | POST | `/printer/retry` | "종이 넣었어요" → 3번 실패해서 멈춘 편지를 다시 인쇄. `{"retried": 1}` |
 | GET | `/letters/{id}/image` | 인쇄한 편지 이미지 PNG (최근 10통). `printer_mode`가 `file`이면 화면이 이걸 보여준다 |
+| GET | `/join-qr` | 가족 연결 QR PNG. `JOIN_URL`이 비어 있으면 404 |
 | POST | `/demo/letter` | 시연 편지 주입 `{"sender_name", "content"}` → `{"id"}` |
 
 - 버튼 응답은 `{"result": "sent" | "queued" | "ignored"}`. `queued`는 연결이 없어 모아 둔 것(최대 10개), `ignored`는 3초 안에 또 누른 것이다.

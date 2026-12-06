@@ -9,6 +9,7 @@
 - POST /read         "다 읽었어요"
 - POST /printer/retry "종이 넣었어요" / "다시 해 보기". 3번 실패해서 멈춘 편지를 다시 인쇄한다
 - GET  /letters/{id}/image 인쇄한 편지 이미지(PNG). 화면에 "종이 편지"로 보여준다
+- GET  /join-qr      가족 연결 QR 이미지(PNG). JOIN_URL이 비어 있으면 404
 - POST /demo/letter  시연용: 서버 없이 이 우체통에 편지가 온 것처럼 만든다 {"sender_name", "content"}
 - 스피커 테스트 (/device/:deviceId/sound-test 화면):
   GET /sound, POST /sound/upload?name=, /sound/youtube {url}, /sound/play?name=, /sound/stop, /sound/volume?v=
@@ -27,6 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from agent.controller import MailboxController, _utc_now_iso
+from agent.join_qr import make_join_qr_png
 from agent.sound import SoundPlayer
 
 PressResult = Literal["sent", "queued", "ignored"]
@@ -74,6 +76,8 @@ class StatusResponse(BaseModel):
     unread_letters: list[UnreadLetter]
     # file(PNG 저장, 시연용) / escpos(감열 프린터) / cups(A4 프린터)
     printer_mode: str
+    # 가족 연결 QR을 보여줄 수 있는지 (JOIN_URL이 있으면 true)
+    join_qr: bool
     last_quick_reply: LastQuickReply | None
 
 
@@ -100,10 +104,12 @@ def create_local_api(
     allowed_origins: tuple[str, ...],
     sound: SoundPlayer | None = None,
     printer_mode: str = "file",
+    join_url: str | None = None,
 ) -> FastAPI:
     # 시연 편지 id. 서버 편지 id와 겹치지 않게 큰 수에서 시작한다
     demo_ids = itertools.count(900_000_000)
     sound = sound or SoundPlayer()
+    join_qr_png = make_join_qr_png(join_url) if join_url else None
     app = FastAPI(title="잘지내니 우체통 로컬 API", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(
         CORSMiddleware,
@@ -128,6 +134,7 @@ def create_local_api(
             waiting_letter_count=controller.waiting_letter_count,
             unread_letters=[UnreadLetter(**letter) for letter in controller.unread_letters],
             printer_mode=printer_mode,
+            join_qr=join_qr_png is not None,
             last_quick_reply=controller.last_quick_reply,
         )
 
@@ -149,6 +156,13 @@ def create_local_api(
         if png is None:
             raise HTTPException(status_code=404, detail="편지 이미지가 없어요")
         return Response(content=png, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+
+    @app.get("/join-qr")
+    def join_qr() -> Response:
+        if join_qr_png is None:
+            raise HTTPException(status_code=404, detail="JOIN_URL이 설정되지 않았어요")
+        # 등록 코드를 새로 발급하면 옛날 QR이 남지 않게 저장하지 않는다
+        return Response(content=join_qr_png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @app.post("/demo/letter")
     async def demo_letter(request: DemoLetterRequest) -> dict[str, int]:
