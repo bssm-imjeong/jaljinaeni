@@ -5,3 +5,5 @@ python-escpos[usb]==3.1
 # 키오스크 화면용 로컬 API (서버와 같은 버전)
 fastapi==0.121.3
 uvicorn==0.38.0
+# 아케이드 버튼·LED (핀 팩토리 lgpio는 파이에서만 kiosk/install.sh가 설치)
+gpiozero==2.0.1
