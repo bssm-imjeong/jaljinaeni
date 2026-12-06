@@ -4,9 +4,16 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.admin import service
-from app.admin.schemas import DeviceErrorListResponse, DeviceErrorResponse
+from app.admin.schemas import (
+    DeviceErrorListResponse,
+    DeviceErrorResponse,
+    SoundCommandRequest,
+    SoundCommandResponse,
+    SoundStatusResponse,
+)
 from app.core.config import settings
 from app.core.database import get_db
+from app.devices.connection_manager import connection_manager, sound_status
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -34,3 +41,31 @@ def list_device_errors(
     """우체통이 3번 다시 해도 안 돼서 포기한 오류를 최신순으로 돌려준다."""
     errors = service.list_device_errors(db, limit)
     return DeviceErrorListResponse(errors=[DeviceErrorResponse.model_validate(error) for error in errors])
+
+
+@router.post(
+    "/devices/{device_id}/sound",
+    response_model=SoundCommandResponse,
+    summary="스피커 소리 테스트 명령 보내기 (관리자)",
+    dependencies=[Depends(require_admin_token)],
+    responses={409: {"description": "우체통이 연결돼 있지 않음"}},
+)
+async def send_sound_command(device_id: str, request: SoundCommandRequest) -> SoundCommandResponse:
+    """우체통에 sound_command 이벤트를 보낸다. 결과는 우체통이 sound_status로 알려 준다."""
+    sent = await connection_manager.send_event(device_id, "sound_command", request.model_dump(exclude_none=True))
+    if not sent:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="우체통이 서버에 연결돼 있지 않아요.")
+    return SoundCommandResponse(sent=True)
+
+
+@router.get(
+    "/devices/{device_id}/sound",
+    response_model=SoundStatusResponse,
+    summary="스피커 소리 테스트 상태 (관리자)",
+    dependencies=[Depends(require_admin_token)],
+)
+def get_sound_status(device_id: str) -> SoundStatusResponse:
+    return SoundStatusResponse(
+        connected=connection_manager.is_connected(device_id),
+        status=sound_status.get(device_id),
+    )

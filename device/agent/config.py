@@ -30,6 +30,16 @@ def _list_env(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(item.strip().rstrip("/") for item in value.split(",") if item.strip())
 
 
+PRINTER_MODES = ("file", "escpos", "cups")
+
+
+def _printer_mode() -> str:
+    mode = os.getenv("PRINTER_MODE", "").strip().lower() or "file"
+    if mode not in PRINTER_MODES:
+        raise RuntimeError(f"PRINTER_MODE must be one of {PRINTER_MODES}, got {mode!r}")
+    return mode
+
+
 # 키오스크 화면(웹)이 열리는 주소. 이 주소에서 온 요청만 로컬 API를 부를 수 있다.
 DEFAULT_LOCAL_API_ALLOWED_ORIGINS = (
     "https://jal.imjemin.co.kr",
@@ -49,6 +59,9 @@ class Config:
     printer_vendor_id: int
     printer_product_id: int
     printer_device_file: str | None
+    # file(기본, PNG 저장) / escpos(감열 프린터) / cups(실습실 A4 프린터)
+    printer_mode: str
+    printer_cups_name: str | None
     local_api_host: str
     local_api_port: int
     local_api_allowed_origins: tuple[str, ...]
@@ -74,6 +87,8 @@ def load_config() -> Config:
         printer_vendor_id=_int_env("PRINTER_VID", 0),
         printer_product_id=_int_env("PRINTER_PID", 0),
         printer_device_file=os.getenv("PRINTER_DEVICE_FILE", "").strip() or None,
+        printer_mode=_printer_mode(),
+        printer_cups_name=os.getenv("PRINTER_CUPS_NAME", "").strip() or None,
         local_api_host=os.getenv("LOCAL_API_HOST", "").strip() or "127.0.0.1",
         local_api_port=_int_env("LOCAL_API_PORT", 8765),
         local_api_allowed_origins=_list_env("LOCAL_API_ALLOWED_ORIGINS", DEFAULT_LOCAL_API_ALLOWED_ORIGINS),

@@ -1,8 +1,8 @@
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { Loader2, Music, Play, Square, Upload } from 'lucide-react';
+import { ArrowLeft, Loader2, Music, Play, Square, Upload } from 'lucide-react';
 
 import { createLocalApiClient, DEFAULT_LOCAL_API_URL, type SoundStatus } from '../api/localDevice';
 import { Button } from '../components/Button';
@@ -14,6 +14,7 @@ import { Button } from '../components/Button';
  */
 export function SoundTestPage() {
   const [searchParams] = useSearchParams();
+  const { search } = useLocation();
   const localApiUrl = searchParams.get('local') || DEFAULT_LOCAL_API_URL;
   const api = useMemo(() => createLocalApiClient(localApiUrl), [localApiUrl]);
   const queryClient = useQueryClient();
@@ -54,6 +55,13 @@ export function SoundTestPage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-lg flex-col gap-4 bg-cream p-6 text-cocoa">
+      <Link
+        to={{ pathname: '..', search }}
+        relative="path"
+        className="inline-flex min-h-12 items-center gap-2 self-start rounded-full bg-paper px-4 text-lg font-bold"
+      >
+        <ArrowLeft size={22} aria-hidden /> 우체통 화면으로
+      </Link>
       <h1 className="font-display text-3xl">스피커 소리 테스트</h1>
 
       <form onSubmit={handleYoutube} className="flex flex-col gap-2">

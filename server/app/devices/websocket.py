@@ -12,7 +12,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from app.admin import service as admin_service
 from app.core.database import SessionLocal
 from app.devices import service as device_service
-from app.devices.connection_manager import connection_manager
+from app.devices.connection_manager import connection_manager, sound_status
 from app.letters import delivery
 from app.letters import service as letter_service
 
@@ -114,6 +114,11 @@ async def handle_error(device_id: str, data: dict[str, Any]) -> None:
     logger.error("saved device error %s from device %s", device_error.id, device_id)
 
 
+async def handle_sound_status(device_id: str, data: dict[str, Any]) -> None:
+    """스피커 소리 테스트 상태. 관리자 소리 테스트 화면이 GET으로 읽어 간다."""
+    sound_status[device_id] = data
+
+
 EVENT_HANDLERS: dict[str, EventHandler] = {
     "hello": handle_hello,
     "heartbeat": handle_heartbeat,
@@ -121,6 +126,7 @@ EVENT_HANDLERS: dict[str, EventHandler] = {
     "read": handle_read,
     "quick_reply": handle_quick_reply,
     "error": handle_error,
+    "sound_status": handle_sound_status,
 }
 
 

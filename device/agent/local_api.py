@@ -8,6 +8,8 @@
 - POST /quick-reply  {"reply": "thanks" | "love" | "miss"}
 - POST /read         "다 읽었어요"
 - POST /printer/retry "종이 넣었어요" / "다시 해 보기". 3번 실패해서 멈춘 편지를 다시 인쇄한다
+- GET  /letters/{id}/image 인쇄한 편지 이미지(PNG). 화면에 "종이 편지"로 보여준다
+- POST /demo/letter  시연용: 서버 없이 이 우체통에 편지가 온 것처럼 만든다 {"sender_name", "content"}
 - 스피커 테스트 (/device/:deviceId/sound-test 화면):
   GET /sound, POST /sound/upload?name=, /sound/youtube {url}, /sound/play?name=, /sound/stop, /sound/volume?v=
 """
@@ -18,11 +20,13 @@ import asyncio
 from collections.abc import Callable
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+import itertools
+
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from agent.controller import MailboxController
+from agent.controller import MailboxController, _utc_now_iso
 from agent.sound import SoundPlayer
 
 PressResult = Literal["sent", "queued", "ignored"]
@@ -45,6 +49,11 @@ class UnreadLetter(BaseModel):
     created_at: str | None
 
 
+class DemoLetterRequest(BaseModel):
+    sender_name: str = "BSSM2"
+    content: str = "잘 지내니? 오늘 날씨가 추워졌어. 따뜻하게 입고 다녀!"
+
+
 class LastQuickReply(BaseModel):
     reply: Literal["thanks", "love", "miss"]
     pressed_at: str
@@ -63,6 +72,8 @@ class StatusResponse(BaseModel):
     # 인쇄를 기다리는 편지 수
     waiting_letter_count: int
     unread_letters: list[UnreadLetter]
+    # file(PNG 저장, 시연용) / escpos(감열 프린터) / cups(A4 프린터)
+    printer_mode: str
     last_quick_reply: LastQuickReply | None
 
 
@@ -88,7 +99,10 @@ def create_local_api(
     is_connected: Callable[[], bool],
     allowed_origins: tuple[str, ...],
     sound: SoundPlayer | None = None,
+    printer_mode: str = "file",
 ) -> FastAPI:
+    # 시연 편지 id. 서버 편지 id와 겹치지 않게 큰 수에서 시작한다
+    demo_ids = itertools.count(900_000_000)
     sound = sound or SoundPlayer()
     app = FastAPI(title="잘지내니 우체통 로컬 API", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(
@@ -113,6 +127,7 @@ def create_local_api(
             gave_up_letter_count=controller.gave_up_letter_count,
             waiting_letter_count=controller.waiting_letter_count,
             unread_letters=[UnreadLetter(**letter) for letter in controller.unread_letters],
+            printer_mode=printer_mode,
             last_quick_reply=controller.last_quick_reply,
         )
 
@@ -128,11 +143,33 @@ def create_local_api(
     async def retry_printer() -> RetryResponse:
         return RetryResponse(retried=await controller.retry_failed_letters())
 
-    def sound_status() -> SoundStatus:
-        playing = sound.playing
-        return SoundStatus(
-            files=sound.files(), playing=playing, current=sound.current, volume=sound.volume, error=sound.error
+    @app.get("/letters/{letter_id}/image")
+    def letter_image(letter_id: int) -> Response:
+        png = controller.letter_image(letter_id)
+        if png is None:
+            raise HTTPException(status_code=404, detail="편지 이미지가 없어요")
+        return Response(content=png, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+
+    @app.post("/demo/letter")
+    async def demo_letter(request: DemoLetterRequest) -> dict[str, int]:
+        letter_id = next(demo_ids)
+        await controller.handle_server_event(
+            "new_letter",
+            {
+                "id": letter_id,
+                "type": "text",
+                "sender_name": request.sender_name,
+                "content": request.content[:200],
+                "created_at": _utc_now_iso(),
+                "demo": True,
+            },
         )
+        return {"id": letter_id}
+
+    def sound_status() -> SoundStatus:
+        current = sound.status()
+        current.pop("busy", None)
+        return SoundStatus(**current)
 
     @app.get("/sound", response_model=SoundStatus)
     def get_sound() -> SoundStatus:

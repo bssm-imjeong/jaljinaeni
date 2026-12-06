@@ -7,13 +7,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 import uvicorn
 
 from agent.config import DEVICE_DIR, Config, load_config
 from agent.controller import MailboxController
 from agent.local_api import create_local_api
-from agent.printer import EscposPrinter, MockPrinter, Printer
+from agent.hardware import MailboxHardware
+from agent.printer import CupsPrinter, EscposPrinter, FilePrinter, Printer
+from agent.sound import SoundPlayer, run_sound_command
 from agent.ws_client import ServerConnection
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -21,19 +24,39 @@ logger = logging.getLogger("agent")
 
 
 def create_printer(config: Config) -> Printer:
-    if config.mock_hardware:
-        return MockPrinter(DEVICE_DIR / "out")
-    return EscposPrinter(config.printer_vendor_id, config.printer_product_id, config.printer_device_file)
+    """PRINTER_MODE: file(기본, PNG 저장) / escpos(감열 프린터) / cups(실습실 A4 프린터)"""
+    if config.printer_mode == "escpos":
+        return EscposPrinter(config.printer_vendor_id, config.printer_product_id, config.printer_device_file)
+    if config.printer_mode == "cups":
+        return CupsPrinter(config.printer_cups_name, keep_dir=DEVICE_DIR / "out")
+    return FilePrinter(DEVICE_DIR / "out")
 
 
 async def main() -> None:
     config = load_config()
-    logger.info("starting agent for %s (mock_hardware=%s)", config.device_id, config.mock_hardware)
+    logger.info(
+        "starting agent for %s (printer=%s, mock_hardware=%s)",
+        config.device_id, config.printer_mode, config.mock_hardware,
+    )
 
     controller = MailboxController(create_printer(config))
+    hardware = MailboxHardware(controller, use_gpio=not config.mock_hardware)
+    hardware.attach()
+    sound = SoundPlayer()
+    background_tasks: set[asyncio.Task[None]] = set()
+
+    async def on_server_event(event: str, data: dict[str, Any]) -> None:
+        if event == "sound_command":
+            # 유튜브 받기는 오래 걸려서 받는 루프를 막지 않게 따로 돌린다
+            task = asyncio.create_task(run_sound_command(sound, data, connection.send))
+            background_tasks.add(task)
+            task.add_done_callback(background_tasks.discard)
+            return
+        await controller.handle_server_event(event, data)
+
     connection = ServerConnection(
         url=config.device_ws_url,
-        on_event=controller.handle_server_event,
+        on_event=on_server_event,
         printer_ok=controller.printer_ok,
         heartbeat_interval=config.heartbeat_interval,
         reconnect_max_delay=config.reconnect_max_delay,
@@ -46,6 +69,8 @@ async def main() -> None:
         device_id=config.device_id,
         is_connected=connection.connected.is_set,
         allowed_origins=config.local_api_allowed_origins,
+        sound=sound,
+        printer_mode=config.printer_mode,
     )
     local_api_server = uvicorn.Server(
         uvicorn.Config(

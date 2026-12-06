@@ -6,11 +6,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, Awaitable, Callable
 from urllib.parse import urlparse
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_SOUND_DIR = Path(__file__).resolve().parent.parent / "sound-test"
 
@@ -23,6 +28,8 @@ class SoundPlayer:
         self.current: str | None = None
         self.error = ""
         self._proc: subprocess.Popen[bytes] | None = None
+        # 유튜브를 받는 중이면 True
+        self.busy = False
 
     def _path(self, name: str) -> Path:
         safe = Path(name).name
@@ -99,3 +106,41 @@ class SoundPlayer:
                 self.error = self._proc.stderr.read().decode(errors="ignore")[-300:]
             self._proc = None
         return self._proc is not None
+
+    def status(self) -> dict[str, Any]:
+        playing = self.playing
+        return {
+            "files": self.files(),
+            "playing": playing,
+            "current": self.current,
+            "volume": self.volume,
+            "error": self.error,
+            "busy": self.busy,
+        }
+
+
+SendEvent = Callable[[str, dict[str, Any]], Awaitable[bool]]
+
+
+async def run_sound_command(sound: SoundPlayer, data: dict[str, Any], send: SendEvent) -> None:
+    """서버에서 온 sound_command(관리자 소리 테스트 화면)를 처리하고 sound_status로 결과를 보낸다."""
+    action = data.get("action")
+    try:
+        if action == "youtube":
+            sound.busy = True
+            await send("sound_status", sound.status())
+            try:
+                name = await asyncio.to_thread(sound.download_youtube, str(data.get("url", "")))
+            finally:
+                sound.busy = False
+            sound.play(name)
+        elif action == "play":
+            sound.play(str(data.get("name", "")))
+        elif action == "stop":
+            sound.stop()
+        elif action == "volume":
+            sound.set_volume(int(data.get("volume", sound.volume)))
+    except (ValueError, RuntimeError, OSError) as error:
+        sound.error = str(error)
+        logger.warning("sound command %s failed: %s", action, error)
+    await send("sound_status", sound.status())
