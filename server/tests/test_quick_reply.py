@@ -98,8 +98,8 @@ def test_quick_reply_ignores_non_string_reply(client, db):
     assert _quick_letters(db) == []
 
 
-def test_quick_reply_without_pair_shows_in_family_inbox(client, db, login):
-    # 새 설계: 가족 우체통(짝)이 없어도 답장은 저장되고 가족 웹 편지함에 뜬다.
+def test_quick_reply_without_pair_is_kept_as_sent(client, db, login):
+    # 짝이 없어도 답장은 저장되고, 그 우체통에 등록한 사람의 편지함에 내 우체통에서 나간 편지로 뜬다.
     db.get(Device, "mailbox-a").pair_id = None
     db.commit()
 
@@ -112,5 +112,15 @@ def test_quick_reply_without_pair_shows_in_family_inbox(client, db, login):
     login()
     [item] = client.get("/api/devices/mailbox-a/letters").json()["letters"]
     assert item["id"] == letter.id
-    assert item["direction"] == "received"
+    assert item["direction"] == "sent"
     assert item["content"] == "사랑해"
+
+
+def test_quick_reply_shows_as_received_on_pair_side(client, login):
+    # 상대 우체통(a)의 버튼 답장은 내 우체통(b)에 등록한 사람에게 받은 편지다.
+    _send_quick_reply(client, "thanks")
+
+    login(devices=("mailbox-b",))
+    [item] = client.get("/api/devices/mailbox-b/letters").json()["letters"]
+    assert item["direction"] == "received"
+    assert item["content"] == "고마워"

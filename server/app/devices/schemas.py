@@ -4,17 +4,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class PairDeviceResponse(BaseModel):
-    """짝 우체통 정보 (docs/API.md GET /api/devices/{device_id} 의 pair)"""
-
-    id: str
-    name: str
-    online: bool
-    last_seen: datetime | None
-    # 짝 우체통에서 마지막으로 읽음이나 버튼 답장이 있었던 시각
-    last_activity_at: datetime | None
-
-
 class DeviceAlertResponse(BaseModel):
     """안부 알림 (docs/DB.md alerts). 해결되지 않은 알림만 내려간다."""
 
@@ -23,6 +12,19 @@ class DeviceAlertResponse(BaseModel):
     letter_id: int | None
     message: str
     sent_at: datetime
+
+
+class PairDeviceResponse(BaseModel):
+    """짝(상대) 우체통 정보 (docs/API.md GET /api/devices/{device_id} 의 pair)"""
+
+    id: str
+    name: str
+    online: bool
+    last_seen: datetime | None
+    # 짝 우체통에서 마지막으로 읽음이나 버튼 답장이 있었던 시각
+    last_activity_at: datetime | None
+    # 상대 우체통에 붙은 알림 (내가 보낸 편지를 안 읽음, 상대 우체통 연결 끊김)
+    alerts: list[DeviceAlertResponse]
 
 
 class ResidentResponse(BaseModel):

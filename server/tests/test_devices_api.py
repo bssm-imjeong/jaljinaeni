@@ -43,6 +43,7 @@ def test_get_device_returns_device_and_pair(client, login):
         "online": False,
         "last_seen": None,
         "last_activity_at": None,
+        "alerts": [],
     }
 
 
@@ -124,3 +125,19 @@ def test_get_device_lists_residents_in_screen_order(client, db, login):
     # seed: 할머니(0), 할아버지(1). 그 뒤에 새로 넣은 어르신
     assert [resident["name"] for resident in residents] == ["할머니", "할아버지", "이모할머니"]
     assert all(isinstance(resident["id"], int) for resident in residents)
+
+
+def test_pair_alerts_show_partner_mailbox_alerts(client, db, login):
+    # 상대 우체통(mailbox-a)에 붙은 알림은 내 우체통(mailbox-b) 정보의 pair.alerts로 보인다.
+    from app.alerts.model import Alert
+
+    db.add(Alert(device_id="mailbox-a", type="offline"))
+    db.commit()
+    login(devices=("mailbox-b",))
+
+    body = client.get("/api/devices/mailbox-b").json()
+
+    assert body["alerts"] == []
+    [alert] = body["pair"]["alerts"]
+    assert alert["type"] == "offline"
+    assert alert["message"].startswith("할머니 우체통이")

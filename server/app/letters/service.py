@@ -11,13 +11,22 @@ class DeviceNotFoundError(Exception):
     """우체통이 DB에 없다."""
 
 
-def send_letter(db: Session, device_id: str, user: User, letter_in: LetterCreate) -> Letter:
-    """가족이 웹에서 쓴 편지를 device_id 우체통으로 보낸다. 보낸 사람 이름은 계정 이름이다.
+class NoPairDeviceError(Exception):
+    """내 우체통에 짝(상대 우체통)이 없어서 편지를 보낼 곳이 없다."""
 
-    우체통이 있는지, 이 가족이 등록했는지는 라우터에서 먼저 확인한다.
+
+def send_letter(db: Session, my_device: Device, user: User, letter_in: LetterCreate) -> Letter:
+    """웹에서 쓴 편지를 내 우체통(my_device)의 짝, 곧 상대 우체통으로 보낸다. 보낸 사람 이름은 계정 이름이다.
+
+    QR로 등록한 우체통은 내 우체통이다. 편지는 거기서 나가서 상대 우체통에서 인쇄된다.
+    우체통이 있는지, 이 사용자가 등록했는지는 라우터에서 먼저 확인한다.
     """
+    if my_device.pair_id is None:
+        raise NoPairDeviceError
+
     letter = Letter(
-        to_device=device_id,
+        from_device=my_device.id,
+        to_device=my_device.pair_id,
         from_user_id=user.id,
         type="text",
         sender_name=user.name,
@@ -43,9 +52,9 @@ QUICK_REPLY_TEXTS = {
 
 
 def create_quick_reply(db: Session, from_device_id: str, reply: str) -> Letter:
-    """우체통 버튼 답장을 quick 편지로 저장한다. 그 우체통에 등록한 가족의 편지함에 뜬다.
+    """우체통 버튼 답장을 quick 편지로 저장한다. 짝(상대) 우체통으로 보내서 인쇄한다.
 
-    가족 우체통(짝, pair_id)이 있으면 그 우체통으로도 보내서 인쇄한다. 없으면 to_device는 비어 있다.
+    상대 쪽 사람은 웹 편지함에서 받은 편지로 본다. 짝이 없으면 to_device는 비어 있다.
     보낸 사람 이름은 우체통 이름을 넣는다 (docs/DB.md letters.sender_name).
     reply는 QUICK_REPLY_TEXTS에 있는 코드여야 한다. 확인은 부르는 쪽에서 한다.
     """

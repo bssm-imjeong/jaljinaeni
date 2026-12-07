@@ -23,7 +23,11 @@ MEMBER_ONLY_RESPONSES = {
     response_model=LetterResponse,
     status_code=status.HTTP_201_CREATED,
     summary="편지 보내기",
-    responses={**MEMBER_ONLY_RESPONSES, 404: {"description": "우체통이 없음"}},
+    responses={
+        **MEMBER_ONLY_RESPONSES,
+        404: {"description": "우체통이 없음"},
+        409: {"description": "내 우체통에 연결된 상대 우체통이 없음"},
+    },
 )
 def send_letter(
     device_id: str,
@@ -32,9 +36,12 @@ def send_letter(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> LetterResponse:
-    """로그인한 가족이 등록한 device_id 우체통으로 편지를 보낸다. 보낸 사람 이름은 계정 이름이다."""
-    require_device_member(db, device_id, user)
-    letter = service.send_letter(db, device_id, user, letter_in)
+    """내 우체통(device_id)의 짝, 곧 상대 우체통으로 편지를 보낸다. 보낸 사람 이름은 계정 이름이다."""
+    my_device = require_device_member(db, device_id, user)
+    try:
+        letter = service.send_letter(db, my_device, user, letter_in)
+    except service.NoPairDeviceError:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="연결된 상대 우체통이 없어요.")
 
     # 응답을 보낸 뒤 우체통에 new_letter를 보낸다.
     # 연결이 없으면 그냥 두고, 우체통이 다시 연결해 hello를 보낼 때 재전송된다 (delivery.py).
@@ -55,16 +62,16 @@ def list_letters(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> LetterListResponse:
-    """device_id 우체통으로 간 편지와 그 우체통에서 온 편지를 최신순으로 돌려준다."""
+    """내 우체통(device_id)에서 나간 편지와 내 우체통으로 온 편지를 최신순으로 돌려준다."""
     require_device_member(db, device_id, user)
     letters = service.list_letters(db, device_id, limit, before)
     return LetterListResponse(letters=[to_list_item(letter, device_id) for letter in letters])
 
 
 def to_list_item(letter: Letter, device_id: str) -> LetterListItem:
-    """가족 기준 direction을 붙인다. 그 우체통에서 온 편지는 received, 나머지(우체통으로 간 편지)는 sent."""
+    """내 우체통 기준 direction을 붙인다. 내 우체통에서 나간 편지는 sent, 내 우체통으로 온 편지는 received."""
     letter_data = LetterResponse.model_validate(letter).model_dump()
-    direction = "received" if letter.from_device == device_id else "sent"
+    direction = "sent" if letter.from_device == device_id else "received"
     return LetterListItem(**letter_data, direction=direction)
 
 

@@ -11,9 +11,9 @@ export interface LetterSender {
 
 export interface Letter {
   id: number;
-  /** 우체통에서 온 편지(버튼 답장)만 있다 */
+  /** 편지가 나간 우체통 (웹 편지는 보낸 사람이 등록한 우체통) */
   from_device: string | null;
-  /** 편지를 받은 우체통. 가족이 보낸 편지는 항상 있다 */
+  /** 편지를 받은 우체통 (짝이 없을 때 버튼 답장은 null) */
   to_device: string | null;
   from_user: LetterSender | null;
   type: LetterType;
@@ -27,7 +27,7 @@ export interface Letter {
 
 export type LetterDirection = 'sent' | 'received';
 
-/** 편지함 항목: 조회한 우체통 기준으로 보낸 편지인지 받은 편지인지가 붙는다. */
+/** 편지함 항목: 내 우체통에서 나갔으면 sent, 내 우체통으로 왔으면 received */
 export interface LetterListItem extends Letter {
   direction: LetterDirection;
 }
@@ -36,20 +36,23 @@ export interface LetterListResponse {
   letters: LetterListItem[];
 }
 
-export interface PairDevice {
-  id: string;
-  name: string;
-  online: boolean;
-  last_seen: string | null;
-  last_activity_at: string | null;
-}
-
 export interface DeviceAlert {
   id: number;
   type: 'unread' | 'offline';
   letter_id: number | null;
   message: string;
   sent_at: string;
+}
+
+/** 짝(상대) 우체통. 내 편지는 여기서 인쇄된다. */
+export interface PairDevice {
+  id: string;
+  name: string;
+  online: boolean;
+  last_seen: string | null;
+  last_activity_at: string | null;
+  /** 상대 우체통에 붙은 알림 (내가 보낸 편지를 안 읽음, 연결 끊김) */
+  alerts: DeviceAlert[];
 }
 
 /** 우체통을 같이 쓰는 어르신 (docs/DB.md residents) */

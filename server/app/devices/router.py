@@ -51,9 +51,9 @@ def get_device(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DeviceResponse:
-    """우체통과 짝 우체통의 연결 상태, 아직 해결되지 않은 안부 알림을 돌려준다.
+    """내 우체통과 짝(상대) 우체통의 연결 상태, 아직 해결되지 않은 알림을 돌려준다.
 
-    웹의 편지 쓰기 화면과 상태 화면이 쓴다.
+    웹의 편지 쓰기, 편지함, 상대, 내 우체통 화면이 쓴다.
     """
     device = require_device_member(db, device_id, user)
 
@@ -66,6 +66,7 @@ def get_device(
             online=service.is_online(pair),
             last_seen=pair.last_seen,
             last_activity_at=service.get_last_activity_at(db, pair.id),
+            alerts=open_alert_responses(db, pair.id),
         )
 
     return DeviceResponse(
@@ -75,14 +76,19 @@ def get_device(
         pair=pair_response,
         online=service.is_online(device),
         last_seen=device.last_seen,
-        alerts=[
-            DeviceAlertResponse(
-                id=alert.id,
-                type=alert.type,
-                letter_id=alert.letter_id,
-                message=alert_service.alert_message(db, alert),
-                sent_at=alert.sent_at,
-            )
-            for alert in alert_service.list_open_alerts(db, device.id)
-        ],
+        alerts=open_alert_responses(db, device.id),
     )
+
+
+def open_alert_responses(db: Session, device_id: str) -> list[DeviceAlertResponse]:
+    """우체통에 붙은, 아직 해결되지 않은 알림을 화면 문구와 함께 돌려준다."""
+    return [
+        DeviceAlertResponse(
+            id=alert.id,
+            type=alert.type,
+            letter_id=alert.letter_id,
+            message=alert_service.alert_message(db, alert),
+            sent_at=alert.sent_at,
+        )
+        for alert in alert_service.list_open_alerts(db, device_id)
+    ]
