@@ -1,7 +1,7 @@
-import { Inbox, Loader2 } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Inbox, Loader2, Pencil, Users } from 'lucide-react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
-import type { LetterListItem } from '../api/types';
+import type { LetterListItem, Me } from '../api/types';
 import { BrandHeader } from '../components/BrandHeader';
 import { Button } from '../components/Button';
 import { DeviceErrorScreen } from '../components/DeviceErrorScreen';
@@ -19,12 +19,13 @@ const STATUS_REFRESH_MS = 30_000;
 
 /** /status/:deviceId 내 우체통 화면: QR로 등록한 내 우체통의 상태와 나한테 온 편지 */
 export function StatusPage() {
-  return <RequireLogin>{() => <MyMailboxContent />}</RequireLogin>;
+  return <RequireLogin>{(me) => <MyMailboxContent me={me} />}</RequireLogin>;
 }
 
-function MyMailboxContent() {
+function MyMailboxContent({ me }: { me: Me }) {
   const { deviceId = '' } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const deviceQuery = useDevice(deviceId, STATUS_REFRESH_MS);
   // 편지 목록은 숫자 계산에만 쓴다. 못 불러오면 숫자 칸만 비워 둔다.
   const lettersQuery = useStatusLetters(deviceId);
@@ -76,6 +77,27 @@ function MyMailboxContent() {
         >
           <Inbox size={22} aria-hidden />
           편지 기록 보기
+        </Button>
+      </section>
+
+      <section aria-label="나" className="mb-6 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3 rounded-card border-2 border-kraft bg-paper p-4">
+          <div className="min-w-0">
+            <p className="text-[13px] text-cocoa-soft">내 닉네임</p>
+            <p className="truncate text-lg font-extrabold">{me.user.nickname ?? me.user.name}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate(`/nickname?next=${encodeURIComponent(location.pathname)}`)}
+            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border-2 border-kraft px-4 text-[15px] font-bold focus-visible:outline-3 focus-visible:outline-letter-pink"
+          >
+            <Pencil size={18} aria-hidden />
+            바꾸기
+          </button>
+        </div>
+        <Button variant="secondary" onClick={() => navigate(`/people/${encodeURIComponent(deviceId)}`)}>
+          <Users size={22} aria-hidden />
+          편지 주고받는 사람
         </Button>
       </section>
 

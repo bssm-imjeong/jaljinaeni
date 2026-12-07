@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { fetchMe, joinDevice, loginWithGoogle, logout } from '../api/auth';
+import { updateNickname } from '../api/users';
 
 export const ME_QUERY_KEY = ['me'];
 
@@ -38,5 +39,13 @@ export function useJoinDevice() {
   return useMutation({
     mutationFn: joinDevice,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY }),
+  });
+}
+
+export function useUpdateNickname() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updateNickname,
+    onSuccess: (me) => queryClient.setQueryData(ME_QUERY_KEY, me),
   });
 }

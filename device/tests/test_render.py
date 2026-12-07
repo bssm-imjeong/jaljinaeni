@@ -46,3 +46,14 @@ def test_long_letter_grows_taller_instead_of_shrinking_text():
     short = PrintableLetter("text", "도윤", "짧은 편지", datetime.now(timezone.utc))
     long = PrintableLetter("text", "도윤", "긴 편지 " * 60, datetime.now(timezone.utc))
     assert render_letter(long).height > render_letter(short).height
+
+
+def test_titles_are_read_from_event_and_printed():
+    data = {"type": "text", "sender_name": "도윤", "content": "잘 지내세요?", "created_at": "2026-11-18T09:30:00Z"}
+    plain = PrintableLetter.from_event_data(data)
+    titled = PrintableLetter.from_event_data({**data, "recipient_title": "할아버지", "sender_title": "손자"})
+
+    assert (plain.recipient_title, plain.sender_title) == ("", "")
+    assert (titled.recipient_title, titled.sender_title) == ("할아버지", "손자")
+    # "할아버지께" 한 줄이 위에 더 찍힌다.
+    assert render_letter(titled).height > render_letter(plain).height

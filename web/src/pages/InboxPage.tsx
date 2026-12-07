@@ -201,8 +201,10 @@ interface TextLetterBubbleProps {
 /** 웹에서 쓴 편지: 흰 종이 카드. 보낸 편지는 눌러서 편지 상태 화면으로 간다. */
 function TextLetterBubble({ letter, recipientName }: TextLetterBubbleProps) {
   const isSent = letter.direction === 'sent';
-  const senderName = letter.sender_name ?? '알 수 없음';
-  const heading = isSent && recipientName ? `${senderName} → ${recipientName}께` : senderName;
+  // "손자 도윤". 받는 사람을 고르지 않고 보낸 편지는 호칭 없이 이름만 쓴다.
+  const senderName = [letter.sender_title, letter.sender_name ?? '알 수 없음'].filter(Boolean).join(' ');
+  const toName = letter.recipient_title ?? recipientName;
+  const heading = isSent && toName ? `${senderName} → ${toName}께` : senderName;
 
   const card = (
     <article className="rounded-card border-2 border-kraft bg-paper px-4 py-3 text-left">

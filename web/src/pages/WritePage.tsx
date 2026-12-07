@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Link2Off, Loader2, Send } from 'lucide-react';
+import { Link2Off, Loader2, Send, UserPlus } from 'lucide-react';
+import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import { getErrorStatus } from '../api/client';
-import type { Me } from '../api/types';
+import type { Me, Relationship } from '../api/types';
 import { BrandHeader } from '../components/BrandHeader';
 import { Button } from '../components/Button';
 import { DeviceErrorScreen } from '../components/DeviceErrorScreen';
@@ -14,6 +15,7 @@ import { PageLayout } from '../components/PageLayout';
 import { RequireLogin } from '../components/RequireLogin';
 import { useCreateLetter } from '../hooks/useCreateLetter';
 import { useDevice } from '../hooks/useDevice';
+import { useRelationships } from '../hooks/useRelationships';
 import {
   CONTENT_MAX_LENGTH,
   writeLetterSchema,
@@ -27,8 +29,9 @@ export function WritePage() {
 function WriteLetter({ me }: { me: Me }) {
   const { deviceId = '' } = useParams();
   const deviceQuery = useDevice(deviceId);
+  const relationshipsQuery = useRelationships(deviceId);
 
-  if (deviceQuery.isPending) {
+  if (deviceQuery.isPending || relationshipsQuery.isPending) {
     return (
       <MessageScreen
         icon={<Loader2 size={40} className="animate-spin" aria-hidden />}
@@ -40,6 +43,9 @@ function WriteLetter({ me }: { me: Me }) {
   if (deviceQuery.isError) {
     return <DeviceErrorScreen error={deviceQuery.error} onRetry={() => deviceQuery.refetch()} />;
   }
+  if (relationshipsQuery.isError) {
+    return <DeviceErrorScreen error={relationshipsQuery.error} onRetry={() => relationshipsQuery.refetch()} />;
+  }
 
   // 편지는 내 우체통(QR로 등록한 우체통)의 짝, 곧 상대 우체통으로 간다.
   const pair = deviceQuery.data.pair;
@@ -50,23 +56,30 @@ function WriteLetter({ me }: { me: Me }) {
   return (
     <LetterForm
       deviceId={deviceId}
-      senderName={me.user.name}
-      recipientName={pair.name}
-      isRecipientOnline={pair.online}
+      senderName={me.user.nickname ?? me.user.name}
+      mailboxName={pair.name}
+      isMailboxOnline={pair.online}
+      relationships={relationshipsQuery.data}
     />
   );
 }
 
 interface LetterFormProps {
   deviceId: string;
-  /** 로그인한 구글 계정 이름. 서버도 이 이름으로 보낸다. */
+  /** 내 닉네임. 서버도 이 이름으로 보낸다. */
   senderName: string;
-  recipientName: string;
-  isRecipientOnline: boolean;
+  /** 편지가 인쇄되는 상대 우체통 */
+  mailboxName: string;
+  isMailboxOnline: boolean;
+  /** 받는 사람 후보. 비어 있으면 호칭 없이 보낸다. */
+  relationships: Relationship[];
 }
 
-function LetterForm({ deviceId, senderName, recipientName, isRecipientOnline }: LetterFormProps) {
+function LetterForm({ deviceId, senderName, mailboxName, isMailboxOnline, relationships }: LetterFormProps) {
   const navigate = useNavigate();
+  // 받는 사람은 처음엔 첫 번째 사람으로 골라 둔다. 정한 사람이 있으면 늘 한 명이 골라져 있다.
+  const [recipientId, setRecipientId] = useState<number | null>(relationships[0]?.id ?? null);
+  const recipient = relationships.find((relationship) => relationship.id === recipientId) ?? null;
   const createLetterMutation = useCreateLetter();
   const {
     register,
@@ -83,7 +96,7 @@ function LetterForm({ deviceId, senderName, recipientName, isRecipientOnline }: 
 
   const onSubmit = (form: WriteLetterForm) => {
     createLetterMutation.mutate(
-      { deviceId, request: { content: form.content } },
+      { deviceId, request: { content: form.content, relationship_id: recipient?.id } },
       { onSuccess: (letter) => navigate(`/letters/${letter.id}`) },
     );
   };
@@ -96,10 +109,17 @@ function LetterForm({ deviceId, senderName, recipientName, isRecipientOnline }: 
       <section aria-label="받는 우체통" className="mb-6 rounded-card bg-pink-soft px-5 py-4">
         <p className="text-[13px] leading-[1.4] text-cocoa-soft">받는 우체통</p>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl leading-[1.3] font-extrabold">{recipientName}</h1>
-          <ConnectionBadge isOnline={isRecipientOnline} />
+          <h1 className="text-2xl leading-[1.3] font-extrabold">{mailboxName}</h1>
+          <ConnectionBadge isOnline={isMailboxOnline} />
         </div>
       </section>
+
+      <RecipientPicker
+        deviceId={deviceId}
+        relationships={relationships}
+        selectedId={recipientId}
+        onSelect={setRecipientId}
+      />
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-1 flex-col gap-5">
         {/* 피그마 "01 편지 쓰기": 보내는 사람은 로그인한 이름으로 채워지고 고칠 수 없다. */}
@@ -111,9 +131,13 @@ function LetterForm({ deviceId, senderName, recipientName, isRecipientOnline }: 
             aria-labelledby="sender_label"
             className="flex min-h-13 items-center rounded-field bg-kraft/70 px-4 text-base"
           >
-            {senderName}
+            {recipient ? `${recipient.title_for_me} ${senderName}` : senderName}
           </p>
-          <p className="text-[13px] text-cocoa-soft">로그인한 이름으로 자동 입력돼요</p>
+          <p className="text-[13px] text-cocoa-soft">
+            {recipient
+              ? `편지 끝에 "${recipient.title_for_me} ${senderName} 드림"으로 찍혀요`
+              : '내 닉네임으로 자동 입력돼요'}
+          </p>
         </div>
 
         <div className="flex flex-1 flex-col gap-2">
@@ -169,6 +193,64 @@ function LetterForm({ deviceId, senderName, recipientName, isRecipientOnline }: 
         </Button>
       </form>
     </PageLayout>
+  );
+}
+
+interface RecipientPickerProps {
+  deviceId: string;
+  relationships: Relationship[];
+  selectedId: number | null;
+  onSelect: (id: number) => void;
+}
+
+/** 받는 사람 고르기. 정한 사람이 없으면 사람을 추가하러 가는 길을 보여준다. */
+function RecipientPicker({ deviceId, relationships, selectedId, onSelect }: RecipientPickerProps) {
+  const peoplePath = `/people/${encodeURIComponent(deviceId)}`;
+
+  return (
+    <fieldset className="mb-6 flex flex-col gap-2">
+      <legend className="mb-2 text-base leading-[1.4] font-extrabold">받는 사람</legend>
+      {relationships.length === 0 ? (
+        <p className="text-[15px] leading-[1.6] text-cocoa-soft">
+          받는 사람을 정하면 편지에 &ldquo;할아버지께&rdquo;처럼 호칭이 찍혀요.{' '}
+          <Link to={peoplePath} className="font-bold text-cocoa underline underline-offset-4">
+            사람 추가하기
+          </Link>
+        </p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {relationships.map((relationship) => {
+            const isSelected = relationship.id === selectedId;
+            return (
+              <label
+                key={relationship.id}
+                className={`flex min-h-12 cursor-pointer items-center rounded-full border-2 px-4 text-base font-bold has-focus-visible:outline-3 has-focus-visible:outline-letter-pink ${
+                  isSelected ? 'border-cocoa bg-cocoa text-paper' : 'border-kraft bg-paper text-cocoa'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="recipient"
+                  value={relationship.id}
+                  checked={isSelected}
+                  onChange={() => onSelect(relationship.id)}
+                  className="sr-only"
+                />
+                {relationship.title_for_them}께
+              </label>
+            );
+          })}
+          <Link
+            to={peoplePath}
+            aria-label="받는 사람 추가하기"
+            className="flex min-h-12 items-center gap-1 rounded-full border-2 border-dashed border-kraft px-4 text-base font-bold text-cocoa-soft"
+          >
+            <UserPlus size={18} aria-hidden />
+            추가
+          </Link>
+        </div>
+      )}
+    </fieldset>
   );
 }
 

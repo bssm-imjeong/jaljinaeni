@@ -31,6 +31,11 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
 | GET | `/api/letters/{id}` | 편지 하나와 상태 | 편지가 오간 우체통의 가족 |
 | POST | `/api/letters/{id}/read` | 읽음 처리 (테스트, 예비용) | |
 | GET | `/api/devices/{device_id}` | 우체통 상태와 안부 알림 | 그 우체통 가족 |
+| PATCH | `/api/users/me` | 내 닉네임 정하기 | 로그인 |
+| GET | `/api/devices/{device_id}/relationships` | 내 관계(편지 주고받는 사람) 목록 | 그 우체통 가족 |
+| POST | `/api/devices/{device_id}/relationships` | 관계 만들기 | 그 우체통 가족 |
+| PUT | `/api/relationships/{id}` | 관계 호칭 고치기 | 만든 사람 |
+| DELETE | `/api/relationships/{id}` | 관계 지우기 | 만든 사람 |
 
 ## 로그인과 우체통 등록 (SPEC F0)
 
@@ -54,12 +59,74 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
 
 ```json
 {
-  "user": { "id": 1, "email": "doyun@gmail.com", "name": "도윤", "picture_url": "https://..." },
+  "user": { "id": 1, "email": "doyun@gmail.com", "name": "김도윤", "nickname": "도윤", "picture_url": "https://..." },
   "devices": [{ "id": "mailbox-a", "name": "할머니 우체통" }]
 }
 ```
 
 `devices`는 등록한 순서다. 비어 있으면 웹은 "우체통 등록하기"를 보여준다. 로그인 안 했으면 401.
+
+- `name`: 구글 계정 이름
+- `nickname`: 직접 정한 닉네임. 아직 안 정했으면 `null`이고, 웹은 다른 화면보다 닉네임 정하기 화면(`/nickname`)을 먼저 보여준다.
+
+### PATCH /api/users/me
+
+내 닉네임을 정하거나 바꾼다. 이후 보내는 편지의 `sender_name`이 된다. 이미 보낸 편지는 그대로다.
+
+Request `{ "nickname": "도윤" }` (1~20자, 앞뒤 공백 제거 후)
+
+Response `200`: `GET /api/auth/me`와 같은 모양
+
+| 코드 | 경우 |
+|---|---|
+| 401 | 로그인 안 함 |
+| 422 | 닉네임이 비었거나 너무 김 |
+
+## 관계 (편지 주고받는 사람과 호칭)
+
+내 우체통의 짝, 곧 상대 우체통 쪽 사람을 어떻게 부르는지 정한다. 호칭은 양쪽 다 내가 정한다.
+예: 나는 상대를 "할아버지"(`title_for_them`)라고 부르고, 할아버지는 나를 "손자"(`title_for_me`)라고 부른다.
+편지를 보낼 때 받는 사람으로 고르면 "할아버지께", "손자 도윤 드림"처럼 인쇄된다.
+
+### Relationship 객체
+
+```json
+{
+  "id": 3,
+  "device_id": "mailbox-a",
+  "title_for_them": "할아버지",
+  "title_for_me": "손자",
+  "created_at": "2026-12-07T09:00:00Z"
+}
+```
+
+### GET /api/devices/{device_id}/relationships
+
+내가 이 우체통에서 만든 관계를 만든 순서대로 돌려준다. 다른 사람이 만든 관계는 보이지 않는다.
+
+Response `200`: `{ "relationships": [Relationship, ...] }` (로그인 안 함 `401`, 등록하지 않은 우체통 `403`, 없는 우체통 `404`)
+
+### POST /api/devices/{device_id}/relationships
+
+Request `{ "title_for_them": "할아버지", "title_for_me": "손자" }` (각각 1~10자, 앞뒤 공백 제거 후)
+
+Response `201`: Relationship 객체
+
+| 코드 | 경우 |
+|---|---|
+| 401 | 로그인 안 함 |
+| 403 | 그 우체통에 등록하지 않음 |
+| 404 | 우체통이 없음 |
+| 409 | 이 우체통에 같은 `title_for_them`이 이미 있음 |
+| 422 | 호칭이 비었거나 너무 김 |
+
+### PUT /api/relationships/{id}
+
+호칭 두 개를 고친다. Request와 오류는 만들기와 같다. 내 관계가 아니면 `404`.
+
+### DELETE /api/relationships/{id}
+
+Response `204`. 내 관계가 아니면 `404`. 이미 보낸 편지의 호칭은 남는다.
 
 ### POST /api/auth/logout
 
@@ -88,6 +155,8 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
   "from_user": { "id": 1, "name": "도윤" },
   "type": "text",
   "sender_name": "도윤",
+  "recipient_title": "할머니",
+  "sender_title": "손자",
   "content": "할머니 잘 지내세요? 주말에 갈게요.",
   "status": "printed",
   "created_at": "2026-11-18T09:30:00Z",
@@ -101,6 +170,7 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
 - 우체통에서 온 편지(버튼 답장): `from_device`는 그 우체통, `to_device`는 그 짝, `from_user`는 `null`. 짝이 없으면 `to_device`는 `null`
 - 이 변경 전에 보낸 웹 편지는 `from_device`가 `null`이다
 - `status`: `sent`, `printed`, `read` (DB 컬럼이 아니라 시각으로 계산한 값)
+- `recipient_title`, `sender_title`: 받는 사람을 골라 보낸 편지만 있다. 보낼 때 관계에서 복사한 값이라 관계를 고쳐도 바뀌지 않는다. 버튼 답장은 `null`
 
 ### POST /api/devices/{device_id}/letters
 
@@ -112,12 +182,14 @@ Request
 
 ```json
 {
-  "content": "할머니 잘 지내세요? 주말에 갈게요."
+  "content": "할머니 잘 지내세요? 주말에 갈게요.",
+  "relationship_id": 3
 }
 ```
 
 - `content`: 1~200자 (앞뒤 공백 제거 후)
-- 보낸 사람 이름은 받지 않는다. 로그인한 구글 계정 이름이 `sender_name`이 된다.
+- `relationship_id`: 받는 사람(내 관계). 없어도 된다. 주면 그 관계의 호칭이 `recipient_title`, `sender_title`로 저장되고 인쇄된다. 내 관계가 아니거나 이 우체통의 관계가 아니면 `422`
+- 보낸 사람 이름은 받지 않는다. 내 닉네임(없으면 구글 이름)이 `sender_name`이 된다.
 
 Response `201`: Letter 객체 (`status`는 `sent`)
 
@@ -258,7 +330,7 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 |---|---|---|---|
 | `hello` | 우체통 → 서버 | `{ "version": "0.1.0", "printer_ok": true }` | 연결 직후 한 번. 서버는 안 인쇄된 편지를 다시 보낸다 |
 | `heartbeat` | 우체통 → 서버 | `{}` | 30초마다. 서버는 `last_seen`을 갱신한다 |
-| `new_letter` | 서버 → 우체통 | `{ "id", "type", "sender_name", "content", "created_at" }` | 인쇄할 편지 |
+| `new_letter` | 서버 → 우체통 | `{ "id", "type", "sender_name", "recipient_title", "sender_title", "content", "created_at" }` | 인쇄할 편지. 호칭이 있으면 위에 "할아버지께", 끝에 "손자 도윤 드림"으로 찍는다 |
 | `printed` | 우체통 → 서버 | `{ "letter_id": 12 }` | 인쇄가 끝남. 서버는 `printed_at`을 기록한다 |
 | `read` | 우체통 → 서버 | `{ "source": "sensor" }` | 종이를 꺼냄. `source`는 `sensor` 또는 `button` |
 | `quick_reply` | 우체통 → 서버 | `{ "reply": "love" }` | 버튼 답장. `thanks` / `love` / `miss` |
