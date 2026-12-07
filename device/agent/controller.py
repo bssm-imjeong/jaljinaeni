@@ -16,6 +16,10 @@ LED, 소리, 아케이드 버튼은 hardware.py가 붙인다. 인쇄가 끝나�
 - 둘 다 3초 안에 다시 누르면 무시하고, 연결이 없으면 모아 뒀다가 다시 붙으면 보낸다 (ws_client.py).
 - 누르면 "편지 있음" 상태(`unread_letters`)를 비운다.
 
+어르신이 2명 이상이면 (서버가 hello 뒤에 `device_info`로 알려 준다) 답장 버튼을 눌러도 바로 보내지 않는다.
+화면에 "누가 보내세요?"가 뜨고(`pending_reply`), 이름을 고르면(`choose_reply_sender`) `resident_id`를 붙여 보낸다.
+10초 안에 안 고르면 `resident_id` 없이 보낸다 (서버가 우체통 이름으로 보낸다). 고르는 동안에도 부저·소리는 바로 난다.
+
 이미지 만들기나 인쇄가 실패하면 `print_failed`와 `print_error_code`가 켜지고, 3번 다 실패한 편지는
 `failed_letters`에 남는다. 화면의 "종이 넣었어요" / "다시 해 보기"(`retry_failed_letters`)를 누르면 다시 큐에 넣는다.
 """
@@ -55,6 +59,10 @@ QUICK_REPLIES = ("thanks", "love", "miss")
 PRESS_SENT = "sent"  # 서버로 보냈다
 PRESS_QUEUED = "queued"  # 연결이 없어서 모아 뒀다. 다시 붙으면 보낸다
 PRESS_IGNORED = "ignored"  # 3초 안에 또 눌러서 무시했다
+PRESS_CHOOSING = "choosing"  # 어르신이 여럿이라 화면에서 누가 보내는지 고르는 중이다
+
+# "누가 보내세요?"를 기다리는 시간(초). 지나면 고르지 않은 채로 보낸다 (docs/SPEC.md)
+REPLY_CHOOSE_SECONDS = 10
 
 
 # 편지를 이미지로 만들지 못했다 (폰트 없음 등). 인쇄 오류 코드는 printer.py
@@ -84,6 +92,7 @@ class MailboxController:
         print_attempts: int = PRINT_ATTEMPTS,
         button_cooldown: float = BUTTON_COOLDOWN_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        reply_choose_seconds: float = REPLY_CHOOSE_SECONDS,
     ) -> None:
         self._printer = printer
         self._retry_delay = retry_delay
@@ -110,6 +119,12 @@ class MailboxController:
         self._print_error_code: str | None = None
         # 3번 다 실패해서 멈춘 편지. "종이 넣었어요"를 누르면 다시 인쇄한다.
         self._failed_letters: OrderedDict[int, dict[str, Any]] = OrderedDict()
+        # 이 우체통의 어르신 [{"id", "name"}] (서버 device_info). 받기 전에는 비어 있고, 그때는 묻지 않는다.
+        self._residents: list[dict[str, Any]] = []
+        self._reply_choose_seconds = reply_choose_seconds
+        # 누가 보내는지 고르는 중인 답장 {"reply", "deadline"}. 없으면 None
+        self._pending_reply: dict[str, Any] | None = None
+        self._pending_reply_task: asyncio.Task[None] | None = None
 
     def attach_sender(self, send: SendEvent) -> None:
         self._send = send
@@ -121,7 +136,29 @@ class MailboxController:
         if event == "new_letter":
             await self._enqueue_letter(data)
             return
+        if event == "device_info":
+            self._set_residents(data.get("residents"))
+            return
         logger.warning("unknown server event %s", event)
+
+    def _set_residents(self, residents: Any) -> None:
+        if not isinstance(residents, list):
+            logger.warning("device_info without residents list; ignored")
+            return
+        self._residents = [
+            {"id": resident["id"], "name": resident["name"]}
+            for resident in residents
+            if isinstance(resident, dict)
+            and isinstance(resident.get("id"), int)
+            and not isinstance(resident.get("id"), bool)
+            and isinstance(resident.get("name"), str)
+        ]
+        logger.info("device_info: %d residents", len(self._residents))
+
+    @property
+    def residents(self) -> list[dict[str, Any]]:
+        """이 우체통의 어르신. 화면 순서다."""
+        return [dict(resident) for resident in self._residents]
 
     async def _enqueue_letter(self, data: dict[str, Any]) -> None:
         letter_id = data.get("id")
@@ -281,35 +318,107 @@ class MailboxController:
         return len(letters)
 
     async def press_quick_reply(self, reply: str) -> str:
-        """화면의 답장 버튼. PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED 를 돌려준다."""
+        """답장 버튼 (아케이드·화면). PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED / PRESS_CHOOSING 을 돌려준다.
+
+        어르신이 2명 이상이면 PRESS_CHOOSING을 돌려주고, 화면에서 고르거나 10초가 지나면 보낸다.
+        어르신이 1명이면 묻지 않고 그 사람으로 보낸다.
+        """
         if reply not in QUICK_REPLIES:
             raise ValueError(f"unknown quick reply: {reply!r}")
-        result = await self._press("quick_reply", {"reply": reply}, label=f"quick_reply:{reply}")
-        if result != PRESS_IGNORED:
-            self._last_quick_reply = {"reply": reply, "pressed_at": _utc_now_iso()}
-        return result
+        if not self._accept_press("quick_reply"):
+            return PRESS_IGNORED
+        # 앞 답장을 아직 고르는 중이었으면 그 답장은 고르지 않은 채로 먼저 보낸다. 눌린 답장이 사라지면 안 된다.
+        await self._send_pending_reply(resident_id=None)
+        self._last_quick_reply = {"reply": reply, "pressed_at": _utc_now_iso()}
+        label = f"quick_reply:{reply}"
+
+        if len(self._residents) >= 2:
+            self._unread_letters.clear()
+            self._pending_reply = {"reply": reply, "deadline": self._clock() + self._reply_choose_seconds}
+            self._pending_reply_task = asyncio.create_task(self._send_pending_reply_after_timeout())
+            logger.info("button quick_reply waiting for sender choice (%d residents)", len(self._residents))
+            await self._notify_pressed(label)
+            return PRESS_CHOOSING
+
+        data: dict[str, Any] = {"reply": reply}
+        if len(self._residents) == 1:
+            data["resident_id"] = self._residents[0]["id"]
+        return await self._send_press("quick_reply", data, label)
+
+    @property
+    def pending_reply(self) -> dict[str, Any] | None:
+        """누가 보내는지 고르는 중인 답장 {"reply", "seconds_left"}. 없으면 None"""
+        if self._pending_reply is None:
+            return None
+        seconds_left = max(0, round(self._pending_reply["deadline"] - self._clock()))
+        return {"reply": self._pending_reply["reply"], "seconds_left": seconds_left}
+
+    async def choose_reply_sender(self, resident_id: int | None) -> str:
+        """"누가 보내세요?"에서 고른 어르신으로 답장을 보낸다. PRESS_SENT / PRESS_QUEUED 를 돌려준다.
+
+        고르는 중인 답장이 없으면(이미 10초가 지나 보냄) LookupError, 이 우체통의 어르신이 아니면 ValueError.
+        """
+        if self._pending_reply is None:
+            raise LookupError("no reply is waiting for a sender")
+        if resident_id is not None and all(resident["id"] != resident_id for resident in self._residents):
+            raise ValueError(f"unknown resident: {resident_id!r}")
+        result = await self._send_pending_reply(resident_id)
+        # 위에서 고르는 중인 답장이 있는 걸 확인했으니 None일 수 없다.
+        return result or PRESS_QUEUED
+
+    async def _send_pending_reply_after_timeout(self) -> None:
+        await asyncio.sleep(self._reply_choose_seconds)
+        logger.info("no sender chosen in %.0fs; sending reply without resident", self._reply_choose_seconds)
+        # 이 태스크 안에서 자기 자신을 취소하지 않게 먼저 비운다.
+        self._pending_reply_task = None
+        await self._send_pending_reply(resident_id=None)
+
+    async def _send_pending_reply(self, resident_id: int | None) -> str | None:
+        """고르는 중인 답장을 보낸다. 없으면 None"""
+        pending = self._pending_reply
+        if pending is None:
+            return None
+        self._pending_reply = None
+        if self._pending_reply_task is not None:
+            self._pending_reply_task.cancel()
+            self._pending_reply_task = None
+        data: dict[str, Any] = {"reply": pending["reply"]}
+        if resident_id is not None:
+            data["resident_id"] = resident_id
+        sent = await self._send("quick_reply", data, buffer_if_offline=True)
+        logger.info("button quick_reply %s (resident chosen: %s)", "sent" if sent else "queued (offline)", resident_id is not None)
+        return PRESS_SENT if sent else PRESS_QUEUED
 
     async def press_read(self, source: str = "button") -> str:
         """읽음을 보낸다. 화면의 "다 읽었어요" 버튼은 button, 종이를 꺼낸 것을 센서가 알아채면 sensor.
 
         PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED 를 돌려준다.
         """
-        return await self._press("read", {"source": source}, label="read")
+        if not self._accept_press("read"):
+            return PRESS_IGNORED
+        return await self._send_press("read", {"source": source}, label="read")
 
-    async def _press(self, event: str, data: dict[str, Any], label: str) -> str:
+    def _accept_press(self, event: str) -> bool:
+        """3초 안에 또 누르면 False"""
         now = self._clock()
         if self._last_press_at is not None and now - self._last_press_at < self._button_cooldown:
             logger.info("button %s ignored (pressed again within %.0fs)", event, self._button_cooldown)
-            return PRESS_IGNORED
+            return False
         self._last_press_at = now
+        return True
 
+    async def _send_press(self, event: str, data: dict[str, Any], label: str) -> str:
         # 답장이나 읽음 버튼을 누르면 서버가 이 우체통이 받은 편지를 모두 읽음으로 바꾼다.
         self._unread_letters.clear()
         sent = await self._send(event, data, buffer_if_offline=True)
         logger.info("button %s %s", event, "sent" if sent else "queued (offline)")
-        if self.on_pressed is not None:
-            try:
-                await self.on_pressed(label)
-            except Exception:
-                logger.exception("on_pressed failed")
+        await self._notify_pressed(label)
         return PRESS_SENT if sent else PRESS_QUEUED
+
+    async def _notify_pressed(self, label: str) -> None:
+        if self.on_pressed is None:
+            return
+        try:
+            await self.on_pressed(label)
+        except Exception:
+            logger.exception("on_pressed failed")

@@ -27,9 +27,9 @@ def _quick_letters(db):
     return list(db.scalars(select(Letter).where(Letter.type == "quick").order_by(Letter.id)))
 
 
-def _send_quick_reply(client, reply, device_id="mailbox-a"):
+def _send_quick_reply(client, reply, device_id="mailbox-a", **extra):
     with client.websocket_connect(f"/ws/device/{device_id}") as websocket:
-        websocket.send_json({"event": "quick_reply", "data": {"reply": reply}})
+        websocket.send_json({"event": "quick_reply", "data": {"reply": reply, **extra}})
         # 앞 이벤트 처리가 끝난 뒤 연결을 닫도록 하나 더 보낸다.
         websocket.send_json({"event": "heartbeat", "data": {}})
 
@@ -68,6 +68,7 @@ def test_quick_reply_waits_for_offline_pair_hello(client, db):
 
     with client.websocket_connect("/ws/device/mailbox-b") as pair_websocket:
         pair_websocket.send_json({"event": "hello", "data": {}})
+        assert pair_websocket.receive_json()["event"] == "device_info"
         message = pair_websocket.receive_json()
 
     assert message["data"]["content"] == "보고싶어"
@@ -124,3 +125,43 @@ def test_quick_reply_shows_as_received_on_pair_side(client, login):
     [item] = client.get("/api/devices/mailbox-b/letters").json()["letters"]
     assert item["direction"] == "received"
     assert item["content"] == "고마워"
+
+
+def _resident_id(db, device_id, name):
+    from app.devices.model import Resident
+
+    return db.scalar(select(Resident.id).where(Resident.device_id == device_id, Resident.name == name))
+
+
+def test_quick_reply_with_resident_uses_resident_name(client, db):
+    # 우체통 화면 "누가 보내세요?"에서 할아버지를 골랐다.
+    _send_quick_reply(client, "love", resident_id=_resident_id(db, "mailbox-a", "할아버지"))
+
+    [letter] = _quick_letters(db)
+    assert letter.sender_name == "할아버지"
+    assert letter.content == "사랑해"
+
+
+def test_quick_reply_ignores_resident_of_other_device(client, db):
+    from app.devices.model import Resident
+
+    other = Resident(device_id="mailbox-b", name="외할머니")
+    db.add(other)
+    db.commit()
+
+    _send_quick_reply(client, "thanks", resident_id=other.id)
+    _send_quick_reply(client, "miss", resident_id="할머니")
+
+    # 이상한 어르신 값만 버리고 답장은 우체통 이름으로 보낸다.
+    assert [letter.sender_name for letter in _quick_letters(db)] == ["할머니 우체통", "할머니 우체통"]
+
+
+def test_hello_sends_device_info_with_residents(client):
+    with client.websocket_connect("/ws/device/mailbox-a") as websocket:
+        websocket.send_json({"event": "hello", "data": {}})
+        message = websocket.receive_json()
+
+    assert message["event"] == "device_info"
+    assert message["data"]["name"] == "할머니 우체통"
+    assert [resident["name"] for resident in message["data"]["residents"]] == ["할머니", "할아버지"]
+    assert all(isinstance(resident["id"], int) for resident in message["data"]["residents"])

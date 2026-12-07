@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { isAxiosError } from 'axios';
 import { Heart, Loader2, MailWarning, ScrollText } from 'lucide-react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 
@@ -7,7 +8,10 @@ import {
   joinQrUrl,
   letterImageUrl,
   type LastQuickReply,
+  type LocalResident,
   type LocalStatus,
+  type PendingReply,
+  type PressResult,
   type QuickReply,
   type UnreadLetter,
 } from '../api/localDevice';
@@ -25,8 +29,10 @@ import { clockFormat, dateWithWeekdayFormat, relativeDateTime, relativeDay } fro
  * - B 편지 왔어요: 편지 내용, 다 읽었어요, 답장 버튼 3개
  * - C 답장 보냈어요: 10초 뒤 자동으로 처음 화면
  * - D 종이가 다 떨어졌어요: 종이 넣었어요
+ * - E 누가 보내세요?: 어르신이 2명 이상일 때 답장 버튼(화면·아케이드)을 누르면 이름 버튼이 뜬다.
+ *   10초 안에 안 고르면 에이전트가 우체통 이름으로 보내고, 이 화면은 C로 넘어간다
  * - 편지를 준비하지 못했어요: 편지를 이미지로 못 만들었을 때 (폰트 없음 등). 피그마에는 없는 화면이라 D 모양을 따른다
- * (E·F 어르신 고르기 화면은 서버에 어르신 목록이 생기면 붙인다)
+ * (F "누가 읽으셨어요?"는 아직 없다)
  *
  * 버튼은 파이의 에이전트 로컬 API(?local=)로 보내고, 에이전트가 서버로 전한다.
  */
@@ -47,14 +53,63 @@ export function MailboxPage() {
   // 상태를 2초마다 다시 받아 화면이 다시 그려져도 C 화면의 10초 타이머가 처음부터 다시 시작되지 않게 고정한다.
   const closeSentReply = useCallback(() => setSentReply(null), []);
 
-  const press = (mailboxPress: MailboxPress, onSent?: (queued: boolean) => void) => {
+  // 답장을 누르면 안 읽은 편지가 비워지므로, 답장 받을 사람을 알려고 마지막으로 본 편지를 기억해 둔다.
+  // 아케이드 버튼으로 눌러도 E·C 화면에 받는 사람을 보여줄 수 있다.
+  const lastLetterRef = useRef<UnreadLetter | null>(null);
+  const latestUnread = statusQuery.data?.unread_letters.at(-1) ?? null;
+  useEffect(() => {
+    if (latestUnread) lastLetterRef.current = latestUnread;
+  }, [latestUnread]);
+
+  const makeSentReply = useCallback(
+    (reply: QuickReply, queued: boolean, fromName: string | null): SentReply => {
+      const letter = lastLetterRef.current;
+      // 웹 편지면 보낸 사람에게, 버튼 답장이면 짝 우체통에게 답장한 것이다.
+      const to = letter?.type === 'text' && letter.sender_name ? letter.sender_name : null;
+      return { reply, to, pairName, queued, fromName };
+    },
+    [pairName],
+  );
+
+  // "누가 보내세요?"를 고르지 않아 10초 뒤 에이전트가 보냈으면 C 화면으로 넘어간다.
+  const pendingReply = statusQuery.data?.pending_reply ?? null;
+  const connected = statusQuery.data?.connected ?? false;
+  const previousPendingRef = useRef<PendingReply | null>(null);
+  useEffect(() => {
+    const previous = previousPendingRef.current;
+    previousPendingRef.current = pendingReply;
+    if (previous && !pendingReply) {
+      // 화면에서 골랐으면 이미 C 화면이 떠 있으니 그대로 둔다.
+      setSentReply((current) => current ?? makeSentReply(previous.reply, !connected, null));
+    }
+  }, [pendingReply, connected, makeSentReply]);
+
+  const press = (mailboxPress: MailboxPress, onDone?: (result: PressResult) => void) => {
     setPressFailed(false);
     pressMutation.mutate(mailboxPress, {
       onSuccess: (result) => {
-        if (result !== 'ignored') onSent?.(result === 'queued');
+        if (result !== 'ignored') onDone?.(result);
       },
       onError: () => setPressFailed(true),
     });
+  };
+
+  const chooseReplySender = (reply: QuickReply, resident: LocalResident | null) => {
+    setPressFailed(false);
+    pressMutation.mutate(
+      { kind: 'reply-sender', residentId: resident?.id ?? null },
+      {
+        onSuccess: (result) => setSentReply(makeSentReply(reply, result === 'queued', resident?.name ?? null)),
+        onError: (error) => {
+          // 409: 고르기 전에 10초가 지나 이미 보냈다. 답장은 갔으니 C 화면을 보여준다.
+          if (isAxiosError(error) && error.response?.status === 409) {
+            setSentReply(makeSentReply(reply, !connected, null));
+            return;
+          }
+          setPressFailed(true);
+        },
+      },
+    );
   };
 
   if (statusQuery.isPending) {
@@ -68,8 +123,22 @@ export function MailboxPage() {
   const status = statusQuery.data;
   const isPressing = pressMutation.isPending;
 
+  const residents = status.residents ?? [];
+
   let screen: ReactNode;
-  if (sentReply) {
+  // 아케이드 버튼은 C 화면이 떠 있어도 눌릴 수 있어서 E를 가장 먼저 본다.
+  if (pendingReply && residents.length >= 2) {
+    screen = (
+      <ChooseSenderScreen
+        // 새 답장이 오면 남은 시간을 다시 센다
+        key={`${pendingReply.reply}-${status.last_quick_reply?.pressed_at ?? ''}`}
+        pendingReply={pendingReply}
+        residents={residents}
+        isPressing={isPressing}
+        onChoose={(resident) => chooseReplySender(pendingReply.reply, resident)}
+      />
+    );
+  } else if (sentReply) {
     screen = <ReplySentScreen sentReply={sentReply} onDone={closeSentReply} />;
   } else if (status.print_failed && status.print_error_code === 'render_failed') {
     screen = (
@@ -98,10 +167,10 @@ export function MailboxPage() {
         isPressing={isPressing}
         onRead={() => press({ kind: 'read' })}
         onReply={(reply) =>
-          press({ kind: 'quick-reply', reply }, (queued) =>
-            // 웹 편지면 보낸 사람에게, 버튼 답장이면 짝 우체통에게 답장한 것이다.
-            setSentReply({ reply, to: latest.type === 'text' && latest.sender_name ? latest.sender_name : null, pairName, queued }),
-          )
+          press({ kind: 'quick-reply', reply }, (result) => {
+            // choosing이면 다음 상태에서 E 화면(누가 보내세요?)이 뜬다.
+            if (result !== 'choosing') setSentReply(makeSentReply(reply, result === 'queued', null));
+          })
         }
       />
     );
@@ -117,7 +186,7 @@ export function MailboxPage() {
   return (
     <div className="relative flex h-dvh w-full touch-manipulation flex-col overflow-hidden bg-cream px-8 pt-7 pb-8 text-cocoa select-none">
       {/* A(평소)는 가운데 큰 시계가 있어서 위쪽 시계를 숨긴다 */}
-      <TopBar connected={status.connected} showClock={sentReply !== null || !isIdle(status)} />
+      <TopBar connected={status.connected} showClock={sentReply !== null || pendingReply !== null || !isIdle(status)} />
       {screen}
       {pressFailed && (
         <p role="alert" className="mt-4 rounded-card bg-paper px-5 py-3 text-center text-2xl font-bold text-postbox-red">
@@ -298,6 +367,8 @@ interface SentReply {
   pairName: string;
   /** 인터넷이 끊겨 에이전트가 모아 둔 경우 */
   queued: boolean;
+  /** "누가 보내세요?"에서 고른 어르신. 안 골랐으면 null */
+  fromName: string | null;
 }
 
 function ReplySentScreen({ sentReply, onDone }: { sentReply: SentReply; onDone: () => void }) {
@@ -319,6 +390,7 @@ function ReplySentScreen({ sentReply, onDone }: { sentReply: SentReply; onDone: 
           {quickReply.label}
         </p>
         <h2 className="text-[44px] leading-[1.35] font-extrabold">
+          {sentReply.fromName && `${withSubject(sentReply.fromName)} `}
           {to}
           <br />
           {sentReply.queued ? '답장을 맡겨 뒀어요' : '답장을 보냈어요'}
@@ -348,6 +420,64 @@ function ReplySentScreen({ sentReply, onDone }: { sentReply: SentReply; onDone: 
         처음으로
       </button>
       <p className="mt-4 text-center text-[22px] text-cocoa-soft">10초 뒤 자동으로 돌아가요</p>
+    </section>
+  );
+}
+
+// ---- E 누가 보내세요? ----
+
+interface ChooseSenderScreenProps {
+  pendingReply: PendingReply;
+  residents: LocalResident[];
+  isPressing: boolean;
+  /** null이면 "다 같이" (우체통 이름으로 보낸다) */
+  onChoose: (resident: LocalResident | null) => void;
+}
+
+function ChooseSenderScreen({ pendingReply, residents, isPressing, onChoose }: ChooseSenderScreenProps) {
+  // 상태는 2초마다 오니 남은 시간은 화면에서 1초씩 센다.
+  const [deadline] = useState(() => Date.now() + pendingReply.seconds_left * 1_000);
+  const now = useNow(1_000);
+  const secondsLeft = Math.max(0, Math.ceil((deadline - now.getTime()) / 1_000));
+  const quickReply = QUICK_REPLIES.find((item) => item.reply === pendingReply.reply) ?? QUICK_REPLIES[0];
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col pt-5">
+      <div className="flex flex-col items-center gap-5 text-center">
+        <p
+          className={`flex items-center gap-3 rounded-3xl border-[3px] px-10 py-4 text-[44px] font-extrabold ${quickReply.cardClassName}`}
+        >
+          <Heart size={40} fill="currentColor" aria-hidden />
+          {quickReply.label}
+        </p>
+        <h2 className="text-[52px] leading-tight font-extrabold">누가 보내세요?</h2>
+      </div>
+
+      <div className="mt-8 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+        {residents.map((resident) => (
+          <button
+            key={resident.id}
+            type="button"
+            disabled={isPressing}
+            onClick={() => onChoose(resident)}
+            className="min-h-28 shrink-0 rounded-3xl border-[3px] border-letter-pink bg-paper px-6 text-[48px] font-extrabold break-keep transition-transform active:translate-y-1 disabled:opacity-60"
+          >
+            {resident.name}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={isPressing}
+          onClick={() => onChoose(null)}
+          className="h-24 shrink-0 rounded-3xl border-2 border-kraft bg-paper text-[36px] font-extrabold transition-transform active:translate-y-1 disabled:opacity-60"
+        >
+          다 같이
+        </button>
+      </div>
+
+      <p className="mt-5 text-center text-[24px] text-cocoa-soft">
+        {secondsLeft > 0 ? `${secondsLeft}초 뒤에 그대로 보내요` : '보내는 중이에요'}
+      </p>
     </section>
   );
 }

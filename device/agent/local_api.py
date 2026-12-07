@@ -5,7 +5,9 @@
 
 - GET  /             살아 있는지 (kiosk.sh가 뜰 때까지 기다린다)
 - GET  /status       연결 상태, 프린터 상태, 안 읽은 편지
-- POST /quick-reply  {"reply": "thanks" | "love" | "miss"}
+- POST /quick-reply  {"reply": "thanks" | "love" | "miss"}. 어르신이 여럿이면 result가 choosing이다
+- POST /quick-reply/sender {"resident_id": 3 | null} "누가 보내세요?"에서 고른 어르신으로 답장을 보낸다.
+  고르는 중인 답장이 없으면(10초가 지나 이미 보냄) 409, 이 우체통 어르신이 아니면 400
 - POST /read         "다 읽었어요"
 - POST /printer/retry "종이 넣었어요" / "다시 해 보기". 3번 실패해서 멈춘 편지를 다시 인쇄한다
 - GET  /letters/{id}/image 인쇄한 편지 이미지(PNG). 화면에 "종이 편지"로 보여준다
@@ -31,15 +33,21 @@ from agent.controller import MailboxController, _utc_now_iso
 from agent.join_qr import make_join_qr_png
 from agent.sound import SoundPlayer
 
-PressResult = Literal["sent", "queued", "ignored"]
+PressResult = Literal["sent", "queued", "ignored", "choosing"]
 
 
 class QuickReplyRequest(BaseModel):
     reply: Literal["thanks", "love", "miss"]
 
 
+class ReplySenderRequest(BaseModel):
+    # null이면 "우리 집"(우체통 이름)으로 보낸다
+    resident_id: int | None
+
+
 class PressResponse(BaseModel):
     # sent: 서버로 보냄 / queued: 연결이 없어 모아 둠 / ignored: 3초 안에 또 눌러서 무시
+    # choosing: 어르신이 여럿이라 화면에서 누가 보내는지 고르는 중
     result: PressResult
 
 
@@ -61,6 +69,17 @@ class LastQuickReply(BaseModel):
     pressed_at: str
 
 
+class Resident(BaseModel):
+    id: int
+    name: str
+
+
+class PendingReply(BaseModel):
+    reply: Literal["thanks", "love", "miss"]
+    # 몇 초 뒤에 고르지 않은 채로 보내는지
+    seconds_left: int
+
+
 class StatusResponse(BaseModel):
     device_id: str
     connected: bool
@@ -79,6 +98,10 @@ class StatusResponse(BaseModel):
     # 가족 연결 QR을 보여줄 수 있는지 (JOIN_URL이 있으면 true)
     join_qr: bool
     last_quick_reply: LastQuickReply | None
+    # 이 우체통의 어르신 (서버 device_info). 서버에 아직 못 붙었으면 비어 있다
+    residents: list[Resident]
+    # "누가 보내세요?"를 고르는 중인 답장. 없으면 null
+    pending_reply: PendingReply | None
 
 
 class RetryResponse(BaseModel):
@@ -136,11 +159,23 @@ def create_local_api(
             printer_mode=printer_mode,
             join_qr=join_qr_png is not None,
             last_quick_reply=controller.last_quick_reply,
+            residents=[Resident(**resident) for resident in controller.residents],
+            pending_reply=controller.pending_reply,
         )
 
     @app.post("/quick-reply", response_model=PressResponse)
     async def quick_reply(request: QuickReplyRequest) -> PressResponse:
         return PressResponse(result=await controller.press_quick_reply(request.reply))
+
+    @app.post("/quick-reply/sender", response_model=PressResponse)
+    async def quick_reply_sender(request: ReplySenderRequest) -> PressResponse:
+        try:
+            result = await controller.choose_reply_sender(request.resident_id)
+        except LookupError as error:
+            raise HTTPException(status_code=409, detail="이미 보냈어요") from error
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail="이 우체통 어르신이 아니에요") from error
+        return PressResponse(result=result)
 
     @app.post("/read", response_model=PressResponse)
     async def read() -> PressResponse:

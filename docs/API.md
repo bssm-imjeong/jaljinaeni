@@ -256,12 +256,13 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 
 | 이벤트 | 방향 | data | 설명 |
 |---|---|---|---|
-| `hello` | 우체통 → 서버 | `{ "version": "0.1.0", "printer_ok": true }` | 연결 직후 한 번. 서버는 안 인쇄된 편지를 다시 보낸다 |
+| `hello` | 우체통 → 서버 | `{ "version": "0.1.0", "printer_ok": true }` | 연결 직후 한 번. 서버는 `device_info`를 보내고 안 인쇄된 편지를 다시 보낸다 |
+| `device_info` | 서버 → 우체통 | `{ "name": "할머니 우체통", "residents": [{ "id": 1, "name": "할머니" }, ...] }` | `hello`를 받으면 편지보다 먼저 보낸다. 우체통 화면 "누가 보내세요?"가 어르신 이름을 쓴다. 우체통 화면은 로그인이 없어서 REST 대신 이걸로 받는다 |
 | `heartbeat` | 우체통 → 서버 | `{}` | 30초마다. 서버는 `last_seen`을 갱신한다 |
 | `new_letter` | 서버 → 우체통 | `{ "id", "type", "sender_name", "content", "created_at" }` | 인쇄할 편지 |
 | `printed` | 우체통 → 서버 | `{ "letter_id": 12 }` | 인쇄가 끝남. 서버는 `printed_at`을 기록한다 |
 | `read` | 우체통 → 서버 | `{ "source": "sensor" }` | 종이를 꺼냄. `source`는 `sensor` 또는 `button` |
-| `quick_reply` | 우체통 → 서버 | `{ "reply": "love" }` | 버튼 답장. `thanks` / `love` / `miss` |
+| `quick_reply` | 우체통 → 서버 | `{ "reply": "love", "resident_id": 2 }` | 버튼 답장. `thanks` / `love` / `miss`. `resident_id`(선택)는 "누가 보내세요?"에서 고른 어르신 |
 | `error` | 우체통 → 서버 | `{ "code": "render_failed", "letter_id": 12, "attempts": 3, "gave_up": true, "detail": "FontNotFoundError: ..." }` | 인쇄 실패 등. `letter_id`, `detail`은 없을 수 있다. 3번째 실패에 `gave_up: true` |
 
 ### 서버 동작
@@ -269,7 +270,7 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 - `hello`: 이 우체통 앞으로 온 편지 중 `printed_at`이 없는 것을 오래된 순서로 `new_letter`로 보낸다.
 - `printed`: 해당 편지의 `printed_at`을 채운다.
 - `read`: 이 우체통이 받은 편지 중 인쇄됐고 안 읽은 것을 모두 읽음(`read_at`)으로 바꾼다. 인쇄 전 편지와 이미 읽은 편지는 그대로 둔다. `source`는 로그에만 남기고 DB에는 저장하지 않는다. `source`가 `sensor`, `button`이 아니어도 읽음 처리는 한다.
-- `quick_reply`: `quick` 편지를 만들어 저장하고 짝 우체통에 `new_letter`로 보낸다. 그리고 `read`와 같은 읽음 처리를 한다. `sender_name`에는 보낸 우체통 이름을 넣는다. 짝 우체통이 꺼져 있으면 다음 `hello` 때 보내진다. `reply`가 `thanks`, `love`, `miss`가 아니거나 짝 우체통이 없으면 아무것도 하지 않고 로그만 남긴다.
+- `quick_reply`: `quick` 편지를 만들어 저장하고 짝 우체통에 `new_letter`로 보낸다. 그리고 `read`와 같은 읽음 처리를 한다. `sender_name`에는 `resident_id`의 어르신 이름을 넣는다. `resident_id`가 없거나, 정수가 아니거나, 다른 우체통의 어르신이면 그 값만 버리고(로그) 우체통 이름을 넣는다. 어르신이 누른 답장이 사라지면 안 되기 때문이다. 짝 우체통이 꺼져 있으면 다음 `hello` 때 보내진다. `reply`가 `thanks`, `love`, `miss`가 아니거나 짝 우체통이 없으면 아무것도 하지 않고 로그만 남긴다.
 - `error`: 로그에 남긴다. `gave_up`이 `true`면 `device_errors`에 저장해서 관리자 페이지(`/admin`)에 보여준다. `printed_at`은 채우지 않아서 다음 `hello` 때 다시 보내진다.
 
 ### 빠른 답장 문구
@@ -322,7 +323,7 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 
 ### 여러 어르신 (SPEC resident, F1·F3·F4·F6)
 
-`residents` 테이블과 `GET /api/devices/{device_id}`의 `residents`는 구현했다. 아래는 아직 구현 전이다.
+`residents` 테이블, `GET /api/devices/{device_id}`의 `residents`, `device_info`, `quick_reply`의 `resident_id`는 구현했다 (위 이벤트 목록). 아래 나머지는 아직 구현 전이다.
 
 **Resident 객체**: `{ "id": 2, "name": "할아버지" }`
 
@@ -343,9 +344,8 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 
 | 이벤트 | 방향 | 바뀌는 data | 설명 |
 |---|---|---|---|
-| `device_info` (새로) | 서버 → 우체통 | `{ "name": "할머니 우체통", "residents": [Resident, ...] }` | `hello`를 받으면 보낸다. 우체통 화면 E·F(어르신 고르기)가 쓴다. 우체통 화면은 로그인이 없어서 REST 대신 이걸로 받는다 |
 | `new_letter` | 서버 → 우체통 | `recipient_name` 추가 (`"할아버지"`, 모두에게면 `null`) | 인쇄 머리말과 화면에 "할아버지께"로 나온다 |
-| `quick_reply` | 우체통 → 서버 | `resident_id` 추가 (선택) | 버튼 뒤 "누가 보내세요?"에서 고른 어르신. 10초 안에 안 고르면 우체통이 마지막 편지의 받는 분을 넣는다 (모두에게였으면 비운다 → "우리 집") |
+| `quick_reply` | 우체통 → 서버 | (구현함) 10초 안에 안 고르면 지금은 `resident_id` 없이 보낸다. `to_resident`가 생기면 마지막 편지의 받는 분을 넣는다 (모두에게였으면 비운다 → "우리 집") | |
 | `handwritten_letter` | 우체통 → 서버 | `resident`(이름) 대신 `resident_id` | 이름이 바뀌어도 맞게 ID로 보낸다 |
 | `read` | 우체통 → 서버 | `resident_id` 추가 (선택) | "누가 읽으셨어요?"에서 고른 어르신. "둘 다"면 비운다. 센서면 비우고 서버가 편지의 받는 분을 넣는다 |
 

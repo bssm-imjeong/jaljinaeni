@@ -32,6 +32,8 @@ async def handle_hello(device_id: str, data: dict[str, Any]) -> None:
     )
     _touch_last_seen(device_id)
     with SessionLocal() as db:
+        # 우체통 화면의 "누가 보내세요?"가 어르신 이름을 쓴다. 안 인쇄된 편지보다 먼저 보낸다.
+        await connection_manager.send_event(device_id, "device_info", device_service.device_info_data(db, device_id))
         resent = await delivery.resend_unprinted_letters(db, device_id)
     if resent:
         logger.info("resent %d unprinted letters to device %s", resent, device_id)
@@ -76,8 +78,13 @@ async def handle_quick_reply(device_id: str, data: dict[str, Any]) -> None:
         # 어떤 문구를 보낼지 모르면 답장을 만들지 않는다. 우체통 프로그램 오류이므로 로그로 남긴다.
         logger.warning("device %s sent quick_reply with unknown reply %r", device_id, reply)
         return
+    resident_id = data.get("resident_id")
+    if resident_id is not None and (not isinstance(resident_id, int) or isinstance(resident_id, bool)):
+        # 이상한 값이면 그 값만 버리고 답장은 보낸다. 어르신이 누른 답장이 사라지면 안 된다.
+        logger.warning("device %s sent quick_reply with invalid resident_id %r", device_id, resident_id)
+        resident_id = None
     with SessionLocal() as db:
-        letter = letter_service.create_quick_reply(db, device_id, reply)
+        letter = letter_service.create_quick_reply(db, device_id, reply, resident_id)
         # 답장 버튼을 눌렀다는 건 편지를 읽었다는 뜻이다 (docs/API.md).
         read_letters = delivery.mark_received_letters_read(db, device_id)
         logger.info(
