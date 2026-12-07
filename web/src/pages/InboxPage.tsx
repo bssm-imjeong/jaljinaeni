@@ -1,7 +1,8 @@
 import { Heart, Loader2, MailOpen, PenLine } from 'lucide-react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
-import type { LetterListItem } from '../api/types';
+import type { LetterDirection, LetterListItem } from '../api/types';
 import { BrandHeader } from '../components/BrandHeader';
 import { Button } from '../components/Button';
 import { DeviceErrorScreen } from '../components/DeviceErrorScreen';
@@ -14,7 +15,7 @@ import { useInboxLetters } from '../hooks/useInboxLetters';
 import { ownerOfMailbox } from '../lib/koreanText';
 import { formatKoreanDateLabel, formatKoreanTime, toKoreanDateKey } from '../lib/koreanTime';
 
-/** /inbox/:deviceId 편지함: 이 우체통이 주고받은 편지 타임라인 (피그마 "03 편지함", docs/SPEC.md F5) */
+/** /inbox/:deviceId 편지함: 내 우체통이 상대 우체통과 주고받은 편지 타임라인 (피그마 "03 편지함", docs/SPEC.md F5) */
 export function InboxPage() {
   return <RequireLogin>{() => <InboxContent />}</RequireLogin>;
 }
@@ -23,8 +24,9 @@ function InboxContent() {
   const { deviceId = '' } = useParams();
   const navigate = useNavigate();
   const lettersQuery = useInboxLetters(deviceId);
-  // 우체통 이름은 제목과 "→ 할머니께"에만 쓴다. 못 불러와도 편지 목록은 보여준다.
+  // 상대 우체통 이름은 제목과 "→ 할머니께"에만 쓴다. 못 불러와도 편지 목록은 보여준다.
   const deviceQuery = useDevice(deviceId);
+  const [filter, setFilter] = useState<InboxFilter>('all');
 
   if (lettersQuery.isPending) {
     return (
@@ -39,8 +41,9 @@ function InboxContent() {
     return <DeviceErrorScreen error={lettersQuery.error} onRetry={() => lettersQuery.refetch()} />;
   }
 
-  const letters = lettersQuery.data.pages.flatMap((page) => page.letters);
-  const pairName = deviceQuery.data?.name;
+  const allLetters = lettersQuery.data.pages.flatMap((page) => page.letters);
+  const letters = filter === 'all' ? allLetters : allLetters.filter((letter) => letter.direction === filter);
+  const pairName = deviceQuery.data?.pair?.name;
   const recipientName = pairName ? ownerOfMailbox(pairName) : null;
 
   return (
@@ -52,7 +55,13 @@ function InboxContent() {
         {pairName ? `${pairName}과 주고받은 편지` : '주고받은 편지'}
       </h1>
 
-      {letters.length === 0 ? (
+      <InboxFilterTabs value={filter} onChange={setFilter} />
+
+      {letters.length === 0 && filter !== 'all' ? (
+        <p className="py-12 text-center text-base text-cocoa-soft">
+          {filter === 'received' ? '아직 받은 편지가 없어요' : '아직 보낸 편지가 없어요'}
+        </p>
+      ) : letters.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 py-12 text-center">
           <MailOpen size={48} className="text-letter-pink" aria-hidden />
           <p className="text-lg font-extrabold">아직 주고받은 편지가 없어요</p>
@@ -84,6 +93,38 @@ function InboxContent() {
         </Button>
       )}
     </PageLayout>
+  );
+}
+
+type InboxFilter = 'all' | LetterDirection;
+
+const INBOX_FILTERS: { value: InboxFilter; label: string }[] = [
+  { value: 'all', label: '전체' },
+  { value: 'received', label: '받은 편지' },
+  { value: 'sent', label: '보낸 편지' },
+];
+
+/** 전체 / 받은 편지 / 보낸 편지. 불러온 편지 안에서 고른다. 더 보려면 아래 "지난 편지 더 보기"를 누른다. */
+function InboxFilterTabs({ value, onChange }: { value: InboxFilter; onChange: (filter: InboxFilter) => void }) {
+  return (
+    <div role="group" aria-label="편지 고르기" className="mb-4 flex gap-2">
+      {INBOX_FILTERS.map((option) => {
+        const isSelected = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={isSelected}
+            onClick={() => onChange(option.value)}
+            className={`min-h-11 rounded-full border-2 px-4 text-[15px] font-bold transition-colors focus-visible:outline-3 focus-visible:outline-letter-pink ${
+              isSelected ? 'border-cocoa bg-cocoa text-paper' : 'border-kraft bg-paper text-cocoa-soft'
+            }`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

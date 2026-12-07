@@ -1,8 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Loader2, Send } from 'lucide-react';
+import { Link2Off, Loader2, Send } from 'lucide-react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
 
+import { getErrorStatus } from '../api/client';
 import type { Me } from '../api/types';
 import { BrandHeader } from '../components/BrandHeader';
 import { Button } from '../components/Button';
@@ -40,12 +41,18 @@ function WriteLetter({ me }: { me: Me }) {
     return <DeviceErrorScreen error={deviceQuery.error} onRetry={() => deviceQuery.refetch()} />;
   }
 
+  // 편지는 내 우체통(QR로 등록한 우체통)의 짝, 곧 상대 우체통으로 간다.
+  const pair = deviceQuery.data.pair;
+  if (pair === null) {
+    return <NoPairScreen deviceId={deviceId} />;
+  }
+
   return (
     <LetterForm
       deviceId={deviceId}
       senderName={me.user.name}
-      recipientName={deviceQuery.data.name}
-      isRecipientOnline={deviceQuery.data.online}
+      recipientName={pair.name}
+      isRecipientOnline={pair.online}
     />
   );
 }
@@ -141,7 +148,9 @@ function LetterForm({ deviceId, senderName, recipientName, isRecipientOnline }: 
 
         {createLetterMutation.isError && (
           <p role="alert" className="rounded-card border-2 border-postbox-red bg-paper p-4 text-base">
-            편지를 보내지 못했어요. 다시 시도해 주세요
+            {getErrorStatus(createLetterMutation.error) === 409
+              ? '연결된 상대 우체통이 없어서 보내지 못했어요'
+              : '편지를 보내지 못했어요. 다시 시도해 주세요'}
           </p>
         )}
 
@@ -159,6 +168,21 @@ function LetterForm({ deviceId, senderName, recipientName, isRecipientOnline }: 
           )}
         </Button>
       </form>
+    </PageLayout>
+  );
+}
+
+/** 내 우체통에 짝(상대 우체통)이 아직 없을 때 */
+function NoPairScreen({ deviceId }: { deviceId: string }) {
+  return (
+    <PageLayout>
+      <BrandHeader />
+      <FamilyTabs deviceId={deviceId} />
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 py-12 text-center">
+        <Link2Off size={48} className="text-letter-pink" aria-hidden />
+        <h1 className="text-xl font-extrabold">아직 상대 우체통이 연결되지 않았어요</h1>
+        <p className="text-base leading-[1.6] text-cocoa-soft">상대 우체통이 연결되면 편지를 보낼 수 있어요</p>
+      </div>
     </PageLayout>
   );
 }

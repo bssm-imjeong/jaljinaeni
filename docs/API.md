@@ -83,8 +83,8 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
 ```json
 {
   "id": 12,
-  "from_device": null,
-  "to_device": "mailbox-a",
+  "from_device": "mailbox-a",
+  "to_device": "mailbox-b",
   "from_user": { "id": 1, "name": "도윤" },
   "type": "text",
   "sender_name": "도윤",
@@ -97,13 +97,16 @@ API가 바뀌면 같은 PR에서 이 문서도 고친다. 노션 API 명세서�
 ```
 
 - `type`: `text`(웹에서 쓴 편지), `quick`(버튼 답장)
-- 가족이 보낸 편지: `from_device`는 `null`, `to_device`는 받는 우체통, `from_user`는 보낸 가족
-- 우체통에서 온 편지(버튼 답장): `from_device`는 그 우체통, `from_user`는 `null`. 가족 우체통(짝)이 없으면 `to_device`도 `null`
+- 웹에서 보낸 편지: `from_device`는 보낸 사람이 QR로 등록한 내 우체통, `to_device`는 그 짝(상대 우체통), `from_user`는 보낸 사람
+- 우체통에서 온 편지(버튼 답장): `from_device`는 그 우체통, `to_device`는 그 짝, `from_user`는 `null`. 짝이 없으면 `to_device`는 `null`
+- 이 변경 전에 보낸 웹 편지는 `from_device`가 `null`이다
 - `status`: `sent`, `printed`, `read` (DB 컬럼이 아니라 시각으로 계산한 값)
 
 ### POST /api/devices/{device_id}/letters
 
-로그인한 가족이 등록한 `device_id` 우체통(예: 할머니 댁 `mailbox-a`)으로 편지를 보낸다.
+`device_id`는 로그인한 사람이 QR로 등록한 **내 우체통**이다. 편지는 내 우체통의 짝(`pair_id`), 곧 **상대 우체통**으로 가서 인쇄된다.
+
+예: `mailbox-a`에 등록한 사람이 `POST /api/devices/mailbox-a/letters`를 부르면 `mailbox-b`에서 인쇄된다.
 
 Request
 
@@ -123,13 +126,14 @@ Response `201`: Letter 객체 (`status`는 `sent`)
 | 401 | 로그인 안 함 |
 | 403 | 그 우체통에 등록한 가족이 아님 |
 | 404 | `device_id` 우체통이 없음 |
+| 409 | 내 우체통에 짝(상대 우체통)이 없음 |
 | 422 | 내용이 비었거나 너무 김 |
 
-받는 우체통이 연결돼 있으면 응답 뒤에 바로 `new_letter`를 보낸다. 연결이 없어도 201을 돌려주고, 나중에 연결되면 보낸다.
+상대 우체통이 연결돼 있으면 응답 뒤에 바로 `new_letter`를 보낸다. 연결이 없어도 201을 돌려주고, 나중에 연결되면 보낸다.
 
 ### GET /api/devices/{device_id}/letters
 
-그 우체통으로 간 편지(가족이 보낸 편지)와 그 우체통에서 온 편지(버튼 답장)를 최신순으로 돌려준다.
+내 우체통(`device_id`)에서 나간 편지와 내 우체통으로 온 편지를 최신순으로 돌려준다.
 
 | 쿼리 | 기본값 | 설명 |
 |---|---|---|
@@ -141,13 +145,14 @@ Response `200`
 ```json
 {
   "letters": [
-    { "id": 13, "direction": "sent", "type": "text", "content": "응 잘 지낸다", "status": "sent", "...": "..." },
-    { "id": 12, "direction": "received", "type": "text", "content": "할머니 잘 지내세요?", "status": "read", "...": "..." }
+    { "id": 13, "direction": "received", "type": "quick", "content": "사랑해", "status": "sent", "...": "..." },
+    { "id": 12, "direction": "sent", "type": "text", "content": "할머니 잘 지내세요?", "status": "read", "...": "..." }
   ]
 }
 ```
 
-- 각 항목은 Letter 객체에 `direction`이 붙는다. 가족 기준이다: 그 우체통에서 온 편지는 `received`, 나머지(그 우체통으로 간 편지)는 `sent`.
+- 각 항목은 Letter 객체에 `direction`이 붙는다. 내 우체통 기준이다: 내 우체통에서 나간 편지(`from_device`가 `device_id`)는 `sent`, 나머지(내 우체통으로 온 편지)는 `received`.
+  - 상대가 웹에서 보낸 편지와 상대 우체통의 버튼 답장은 `received`, 내가 보낸 편지와 내 우체통의 버튼 답장은 `sent`이다.
 - 주고받은 편지가 없으면 빈 목록을 돌려준다.
 - 다음 묶음은 받은 목록의 마지막 `id`를 `before`에 넣어 요청한다.
 
@@ -178,7 +183,7 @@ Response `200`: Letter 객체
 
 ### GET /api/devices/{device_id}
 
-우체통 정보와 상태. 웹의 편지 쓰기, 편지함, 안부 화면이 쓴다.
+내 우체통과 짝(상대) 우체통의 정보와 상태. 웹의 편지 쓰기, 편지함, 상대, 내 우체통 화면이 쓴다.
 
 Response `200` (로그인 안 함 `401`, 등록한 가족이 아님 `403`, 없는 우체통 `404`)
 
@@ -190,27 +195,35 @@ Response `200` (로그인 안 함 `401`, 등록한 가족이 아님 `403`, 없�
     { "id": 1, "name": "할머니" },
     { "id": 2, "name": "할아버지" }
   ],
-  "pair": null,
+  "pair": {
+    "id": "mailbox-b",
+    "name": "가족 우체통",
+    "online": false,
+    "last_seen": "2026-11-18T08:00:00Z",
+    "last_activity_at": "2026-11-18T07:55:00Z",
+    "alerts": [
+      {
+        "id": 3,
+        "type": "unread",
+        "letter_id": 12,
+        "message": "보낸 편지를 2일째 읽지 않았어요",
+        "sent_at": "2026-11-20T09:30:00Z"
+      }
+    ]
+  },
   "online": true,
   "last_seen": "2026-11-18T09:41:12Z",
-  "alerts": [
-    {
-      "id": 3,
-      "type": "unread",
-      "letter_id": 12,
-      "message": "보낸 편지를 2일째 읽지 않았어요",
-      "sent_at": "2026-11-20T09:30:00Z"
-    }
-  ]
+  "alerts": []
 }
 ```
 
 - `residents`: 이 우체통을 같이 쓰는 어르신 ([DB.md residents](DB.md#residents)). 화면 순서(`sort_order`)대로 나온다. 정하지 않은 우체통은 빈 목록이다.
   - 웹은 2명 이상이면 편지 쓰기에서 받는 분(이름 / 모두에게)을 고르게 하고, 0~1명이면 묻지 않는다.
 - `online`: 마지막 heartbeat가 90초 이내면 true
-- `pair`: 가족 우체통(B)과의 짝. 새 설계에서는 쓰지 않아서 보통 `null`이다. 있으면 `{ id, name, online, last_seen, last_activity_at }`
+- `pair`: 짝(상대) 우체통. 내 편지가 인쇄되는 곳이다. 짝이 없으면 `null`이고, 그때는 편지를 보낼 수 없다(`409`). 있으면 `{ id, name, online, last_seen, last_activity_at, alerts }`
   - `last_activity_at`: 짝 우체통에서 마지막으로 읽음이나 버튼 답장이 있었던 시각
-- `alerts`: 이 우체통에 붙은 알림. 등록한 가족이 본다. `type`은 `unread`(이 우체통으로 간 편지를 안 읽음), `offline`(이 우체통 연결 끊김)
+  - `alerts`: 상대 우체통에 붙은 알림 (내가 보낸 편지를 안 읽음, 상대 우체통 연결 끊김). 모양은 아래 `alerts`와 같다. 웹의 상대 화면이 보여준다.
+- `alerts`: 내 우체통에 붙은 알림. 등록한 사람이 본다. `type`은 `unread`(이 우체통으로 간 편지를 안 읽음), `offline`(이 우체통 연결 끊김)
   - 해결되지 않은 알림만 오래된 순서로 나온다. 생기고 사라지는 규칙은 [DB.md 알림 규칙](DB.md#알림-규칙)을 따른다.
   - `message`는 화면에 그대로 보여줄 문구다. `unread`는 하루가 넘으면 "보낸 편지를 N일째 읽지 않았어요", 아니면 "보낸 편지를 아직 읽지 않았어요". `offline`은 "할머니 우체통이 10분 넘게 연결되지 않았어요"
 

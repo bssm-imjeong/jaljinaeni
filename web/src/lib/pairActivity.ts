@@ -11,7 +11,7 @@ export interface PairActivity {
   lastReadAt: string | null;
 }
 
-/** 편지함 목록(최신순)으로 짝 우체통 쪽 소식을 정리한다. 안부 화면에서 쓴다. */
+/** 편지함 목록(최신순)으로 짝 우체통 쪽 소식을 정리한다. 상대 화면에서 쓴다. */
 export function summarizePairActivity(letters: LetterListItem[]): PairActivity {
   const sentLetters = letters.filter((letter) => letter.direction === 'sent');
   const unreadLetters = sentLetters.filter((letter) => letter.status === 'printed');
