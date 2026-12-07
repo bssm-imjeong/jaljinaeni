@@ -11,6 +11,7 @@ from app.devices.schemas import (
     DeviceJoinResponse,
     DeviceResponse,
     PairDeviceResponse,
+    ResidentResponse,
 )
 from app.users.model import User
 
@@ -38,7 +39,7 @@ def join_device(
 @router.get(
     "/devices/{device_id}",
     response_model=DeviceResponse,
-    summary="우체통 상태",
+    summary="우체통 정보와 상태",
     responses={
         401: {"description": "로그인 안 함"},
         403: {"description": "이 우체통에 등록한 가족이 아님"},
@@ -70,6 +71,7 @@ def get_device(
     return DeviceResponse(
         id=device.id,
         name=device.name,
+        residents=[ResidentResponse.model_validate(r) for r in service.list_residents(db, device.id)],
         pair=pair_response,
         online=service.is_online(device),
         last_seen=device.last_seen,

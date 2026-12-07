@@ -1,7 +1,7 @@
 import secrets
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, String
+from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, UTCDateTime, utc_now
@@ -37,3 +37,20 @@ class DeviceMember(Base):
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     joined_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+
+
+class Resident(Base):
+    """우체통을 같이 쓰는 어르신 (docs/DB.md residents, SPEC "어르신"). 우체통마다 1명 이상.
+
+    이름은 화면 버튼과 인쇄 머리말("할머니께")에 쓰는 호칭이다. 로그인은 없다.
+    """
+
+    __tablename__ = "residents"
+    __table_args__ = (UniqueConstraint("device_id", "name", name="uq_residents_device_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
+    name: Mapped[str] = mapped_column(String(20))
+    # 화면에 놓는 순서 (작은 것부터)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)

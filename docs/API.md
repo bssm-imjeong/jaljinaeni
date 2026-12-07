@@ -178,19 +178,19 @@ Response `200`: Letter 객체
 
 ### GET /api/devices/{device_id}
 
+우체통 정보와 상태. 웹의 편지 쓰기, 편지함, 안부 화면이 쓴다.
+
 Response `200` (로그인 안 함 `401`, 등록한 가족이 아님 `403`, 없는 우체통 `404`)
 
 ```json
 {
-  "id": "mailbox-b",
-  "name": "도윤이네 우체통",
-  "pair": {
-    "id": "mailbox-a",
-    "name": "할머니 우체통",
-    "online": true,
-    "last_seen": "2026-11-18T09:41:10Z",
-    "last_activity_at": "2026-11-18T08:02:00Z"
-  },
+  "id": "mailbox-a",
+  "name": "할머니 우체통",
+  "residents": [
+    { "id": 1, "name": "할머니" },
+    { "id": 2, "name": "할아버지" }
+  ],
+  "pair": null,
   "online": true,
   "last_seen": "2026-11-18T09:41:12Z",
   "alerts": [
@@ -205,9 +205,11 @@ Response `200` (로그인 안 함 `401`, 등록한 가족이 아님 `403`, 없�
 }
 ```
 
+- `residents`: 이 우체통을 같이 쓰는 어르신 ([DB.md residents](DB.md#residents)). 화면 순서(`sort_order`)대로 나온다. 정하지 않은 우체통은 빈 목록이다.
+  - 웹은 2명 이상이면 편지 쓰기에서 받는 분(이름 / 모두에게)을 고르게 하고, 0~1명이면 묻지 않는다.
 - `online`: 마지막 heartbeat가 90초 이내면 true
-- `last_activity_at`: 짝 우체통에서 마지막으로 읽음이나 버튼 답장이 있었던 시각
-- `pair`: 짝이 없으면 `null`
+- `pair`: 가족 우체통(B)과의 짝. 새 설계에서는 쓰지 않아서 보통 `null`이다. 있으면 `{ id, name, online, last_seen, last_activity_at }`
+  - `last_activity_at`: 짝 우체통에서 마지막으로 읽음이나 버튼 답장이 있었던 시각
 - `alerts`: 이 우체통에 붙은 알림. 등록한 가족이 본다. `type`은 `unread`(이 우체통으로 간 편지를 안 읽음), `offline`(이 우체통 연결 끊김)
   - 해결되지 않은 알림만 오래된 순서로 나온다. 생기고 사라지는 규칙은 [DB.md 알림 규칙](DB.md#알림-규칙)을 따른다.
   - `message`는 화면에 그대로 보여줄 문구다. `unread`는 하루가 넘으면 "보낸 편지를 N일째 읽지 않았어요", 아니면 "보낸 편지를 아직 읽지 않았어요". `offline`은 "할머니 우체통이 10분 넘게 연결되지 않았어요"
@@ -304,6 +306,39 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 - 접속: `/ws/device/{device_id}?token={DEVICE_TOKEN}`. 토큰이 `devices.token_hash`와 다르면 코드 4401로 끊는다.
 - `handwritten_letter` (우체통 → 서버) 추가: `{ "image": "<PNG base64>", "width": 600, "height": 1024, "resident": "할머니" }`. 최대 500KB. 넘거나 PNG가 아니면 저장하지 않고 로그만 남긴다 (이미지 내용은 로그에 넣지 않는다).
 - `quick_reply`: 짝 우체통 대신 그 우체통에 등록한 가족 웹 편지함에 남긴다 (짝 우체통이 연결돼 있으면 거기서도 인쇄).
+
+### 여러 어르신 (SPEC resident, F1·F3·F4·F6)
+
+`residents` 테이블과 `GET /api/devices/{device_id}`의 `residents`는 구현했다. 아래는 아직 구현 전이다.
+
+**Resident 객체**: `{ "id": 2, "name": "할아버지" }`
+
+**REST**
+
+| 메서드 | 경로 | 바뀌는 것 | 권한 |
+|---|---|---|---|
+| POST | `/api/devices/{id}/letters` | body에 `to_resident_id`(정수, 선택) 추가. 비우거나 `null`이면 "모두에게". 다른 우체통의 어르신이면 `422` | 그 우체통 가족 |
+| GET | `/api/devices/{id}` | `residents[]`에 어르신별 `unread_count`, `last_read_at`, `last_reply`(`{content, at}` 또는 `null`) 추가 (안부 화면 "어르신별") | 그 우체통 가족 |
+| GET | `/api/admin/devices/{id}/residents` | 어르신 목록 | 관리자 |
+| POST | `/api/admin/devices/{id}/residents` | `{name}`으로 추가. 같은 이름이 있으면 `409` | 관리자 |
+| PATCH | `/api/admin/residents/{resident_id}` | `{name?, sort_order?}` 고치기 | 관리자 |
+| DELETE | `/api/admin/residents/{resident_id}` | 빼기. 그 어르신의 편지는 남고 이름 칸만 `null`이 된다 | 관리자 |
+
+**Letter 객체**에 추가: `to_resident`(받는 분, `null`이면 모두에게), `from_resident`(답장·손글씨를 보낸 어르신, `null`이면 "우리 집"), `read_by_resident`(읽은 어르신, `null`이면 둘 다 또는 모름). 모두 Resident 객체다.
+
+**WebSocket**
+
+| 이벤트 | 방향 | 바뀌는 data | 설명 |
+|---|---|---|---|
+| `device_info` (새로) | 서버 → 우체통 | `{ "name": "할머니 우체통", "residents": [Resident, ...] }` | `hello`를 받으면 보낸다. 우체통 화면 E·F(어르신 고르기)가 쓴다. 우체통 화면은 로그인이 없어서 REST 대신 이걸로 받는다 |
+| `new_letter` | 서버 → 우체통 | `recipient_name` 추가 (`"할아버지"`, 모두에게면 `null`) | 인쇄 머리말과 화면에 "할아버지께"로 나온다 |
+| `quick_reply` | 우체통 → 서버 | `resident_id` 추가 (선택) | 버튼 뒤 "누가 보내세요?"에서 고른 어르신. 10초 안에 안 고르면 우체통이 마지막 편지의 받는 분을 넣는다 (모두에게였으면 비운다 → "우리 집") |
+| `handwritten_letter` | 우체통 → 서버 | `resident`(이름) 대신 `resident_id` | 이름이 바뀌어도 맞게 ID로 보낸다 |
+| `read` | 우체통 → 서버 | `resident_id` 추가 (선택) | "누가 읽으셨어요?"에서 고른 어르신. "둘 다"면 비운다. 센서면 비우고 서버가 편지의 받는 분을 넣는다 |
+
+- 다른 우체통의 `resident_id`가 오면 그 값만 버리고(로그) 나머지는 처리한다. 어르신이 버튼을 눌렀는데 답장이 사라지면 안 되기 때문이다.
+- 답장·손글씨 편지의 `sender_name`은 어르신 이름(고르지 않았으면 우체통 이름)이다.
+- 안부 알림 `unread`는 받는 분이 있으면 "할아버지가 2일째 편지를 안 읽으셨어요"처럼 그 사람 이름으로 낸다.
 
 ### 환경 변수 (server/.env)
 
