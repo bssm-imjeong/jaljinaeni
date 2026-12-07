@@ -47,7 +47,8 @@ PRINT_ATTEMPTS = 3
 RETRY_DELAY_SECONDS = 30
 # 서버가 printed를 못 받고 재연결 때 같은 편지를 다시 보내면 또 찍지 않고 printed만 다시 보낸다.
 REMEMBERED_PRINTED_LETTERS = 50
-# 버튼을 연속으로 눌러도 이 시간(초)에 한 번만 보낸다 (docs/DEVICE.md 3장)
+# 같은 종류의 버튼(답장끼리, 읽음끼리)을 연속으로 눌러도 이 시간(초)에 한 번만 보낸다 (docs/DEVICE.md 3장).
+# 답장과 읽음은 따로 센다. 종이를 꺼내(센서 읽음) 바로 답장 버튼을 눌러도 답장이 무시되면 안 된다.
 BUTTON_COOLDOWN_SECONDS = 3
 # 화면에 보여줄 안 읽은 편지 최대 개수
 REMEMBERED_UNREAD_LETTERS = 10
@@ -108,7 +109,8 @@ class MailboxController:
         self._letter_images: OrderedDict[int, bytes] = OrderedDict()
         self._button_cooldown = button_cooldown
         self._clock = clock
-        self._last_press_at: float | None = None
+        # 종류(quick_reply / read)별 마지막으로 받아들인 누름 시각
+        self._last_press_at: dict[str, float] = {}
         # 인쇄했지만 아직 안 읽은 편지 (화면 표시용). 에이전트를 다시 켜면 비어 있다.
         self._unread_letters: list[dict[str, Any]] = []
         # 마지막으로 보낸 버튼 답장 {"reply", "pressed_at"} (화면의 "지난 답장")
@@ -399,12 +401,13 @@ class MailboxController:
         return await self._send_press("read", {"source": source}, label="read")
 
     def _accept_press(self, event: str) -> bool:
-        """3초 안에 또 누르면 False"""
+        """같은 종류(event)를 3초 안에 또 누르면 False"""
         now = self._clock()
-        if self._last_press_at is not None and now - self._last_press_at < self._button_cooldown:
+        last = self._last_press_at.get(event)
+        if last is not None and now - last < self._button_cooldown:
             logger.info("button %s ignored (pressed again within %.0fs)", event, self._button_cooldown)
             return False
-        self._last_press_at = now
+        self._last_press_at[event] = now
         return True
 
     async def _send_press(self, event: str, data: dict[str, Any], label: str) -> str:

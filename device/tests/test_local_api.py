@@ -108,11 +108,23 @@ def test_presses_within_three_seconds_are_ignored(setup):
     assert client.post("/quick-reply", json={"reply": "thanks"}).json() == {"result": "sent"}
     clock.now += 2.9
     assert client.post("/quick-reply", json={"reply": "love"}).json() == {"result": "ignored"}
-    assert client.post("/read").json() == {"result": "ignored"}
     clock.now += 0.2
     assert client.post("/quick-reply", json={"reply": "miss"}).json() == {"result": "sent"}
 
     assert [data for _, data, _ in sender.sent] == [{"reply": "thanks"}, {"reply": "miss"}]
+
+
+def test_reply_right_after_read_is_not_ignored(setup):
+    # 종이를 꺼내(센서 읽음) 바로 답장 버튼을 눌러도 답장은 간다. 답장과 읽음은 따로 센다.
+    client, controller, sender, clock = setup
+
+    assert client.post("/read").json() == {"result": "sent"}
+    clock.now += 0.5
+    assert client.post("/quick-reply", json={"reply": "love"}).json() == {"result": "sent"}
+    clock.now += 0.5
+    assert client.post("/read").json() == {"result": "ignored"}
+
+    assert [event for event, _, _ in sender.sent] == ["read", "quick_reply"]
 
 
 def test_offline_press_is_queued(setup):
