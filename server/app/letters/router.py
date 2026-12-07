@@ -27,6 +27,7 @@ MEMBER_ONLY_RESPONSES = {
         **MEMBER_ONLY_RESPONSES,
         404: {"description": "우체통이 없음"},
         409: {"description": "내 우체통에 연결된 상대 우체통이 없음"},
+        422: {"description": "내용이 잘못됐거나, 받는 사람(relationship_id)이 내 관계가 아님"},
     },
 )
 def send_letter(
@@ -36,12 +37,14 @@ def send_letter(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> LetterResponse:
-    """내 우체통(device_id)의 짝, 곧 상대 우체통으로 편지를 보낸다. 보낸 사람 이름은 계정 이름이다."""
+    """내 우체통(device_id)의 짝, 곧 상대 우체통으로 편지를 보낸다. 보낸 사람 이름은 닉네임이다."""
     my_device = require_device_member(db, device_id, user)
     try:
         letter = service.send_letter(db, my_device, user, letter_in)
     except service.NoPairDeviceError:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="연결된 상대 우체통이 없어요.")
+    except service.RelationshipNotFoundError:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="받는 사람을 찾을 수 없어요.")
 
     # 응답을 보낸 뒤 우체통에 new_letter를 보낸다.
     # 연결이 없으면 그냥 두고, 우체통이 다시 연결해 hello를 보낼 때 재전송된다 (delivery.py).

@@ -15,6 +15,8 @@ class LetterCreate(BaseModel):
 
     # 보내는 사람 이름은 받지 않는다. 로그인한 구글 계정 이름을 쓴다 (docs/SPEC.md F1).
     content: str = Field(min_length=1, max_length=CONTENT_MAX_LENGTH, examples=["할머니 잘 지내세요? 주말에 갈게요."])
+    # 받는 사람(내 관계). 주면 그 호칭이 편지에 찍힌다 ("할아버지께", "손자 도윤 드림").
+    relationship_id: int | None = Field(default=None, ge=1)
 
 
 class LetterSenderResponse(BaseModel):
@@ -38,6 +40,8 @@ class LetterResponse(BaseModel):
     from_user: LetterSenderResponse | None
     type: Literal["text", "quick"]
     sender_name: str | None
+    recipient_title: str | None
+    sender_title: str | None
     content: str
     # Letter 모델의 status 프로퍼티 값. printed_at, read_at으로 계산한다.
     status: Literal["sent", "printed", "read"]
@@ -47,8 +51,8 @@ class LetterResponse(BaseModel):
 
 
 class LetterListItem(LetterResponse):
-    """편지함의 편지 한 통. 가족 기준으로 보낸 편지(sent, 우체통으로 간 편지)인지
-    받은 편지(received, 그 우체통에서 온 편지)인지 붙는다."""
+    """편지함의 편지 한 통. 내 우체통 기준으로 보낸 편지(sent, 내 우체통에서 나간 편지)인지
+    받은 편지(received, 내 우체통으로 온 편지)인지 붙는다."""
 
     direction: Literal["sent", "received"]
 

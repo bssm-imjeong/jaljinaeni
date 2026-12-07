@@ -13,7 +13,9 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 def to_me_response(db: Session, user: User) -> MeResponse:
     return MeResponse(
-        user=UserResponse(id=user.id, email=user.email, name=user.name, picture_url=user.picture_url),
+        user=UserResponse(
+            id=user.id, email=user.email, name=user.name, nickname=user.nickname, picture_url=user.picture_url
+        ),
         devices=[
             MyDeviceResponse(id=device.id, name=device.name)
             for device in service.list_user_devices(db, user.id)

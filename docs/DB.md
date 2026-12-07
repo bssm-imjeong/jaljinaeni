@@ -15,6 +15,8 @@ devices 1 ── N letters (from_device)
 devices 1 ── N letters (to_device)
 users   1 ── N letters (from_user_id)
 devices N ── N users (device_members: 우체통에 등록한 가족)
+users   1 ── N relationships (편지 주고받는 상대와 호칭)
+devices 1 ── N relationships (내 우체통)
 devices 1 ── N residents (우체통을 같이 쓰는 어르신)
 devices 1 ── N alerts
 letters 1 ── N alerts
@@ -58,7 +60,8 @@ devices.pair_id ── devices.id (서로를 가리킴)
 | `id` | INTEGER, PK | 자동 증가 |
 | `google_sub` | TEXT, 고유 | 구글 계정 고유 ID. 이메일은 바뀔 수 있어서 이 값으로 사람을 찾는다 |
 | `email` | TEXT | 구글 이메일 |
-| `name` | TEXT | 구글 이름. 편지의 보낸 사람 이름이 된다. 로그인할 때마다 구글 값으로 맞춘다 |
+| `name` | TEXT | 구글 이름. 로그인할 때마다 구글 값으로 맞춘다 |
+| `nickname` | VARCHAR(20), NULL | 직접 정한 닉네임. 편지의 보낸 사람 이름이 된다. NULL이면 웹이 닉네임 정하기 화면을 먼저 보여준다 |
 | `picture_url` | TEXT, NULL | 프로필 사진 |
 | `created_at` | TIMESTAMPTZ | 처음 로그인한 시각 |
 | `last_login_at` | TIMESTAMPTZ | 마지막 로그인 시각 |
@@ -73,6 +76,24 @@ devices.pair_id ── devices.id (서로를 가리킴)
 | `user_id` | INTEGER, FK → users.id, PK | 인덱스 있음 |
 | `joined_at` | TIMESTAMPTZ | 등록한 시각 |
 
+## relationships
+
+내가 편지를 주고받는 상대 한 사람과의 관계. 상대는 내 우체통(`device_id`)의 짝, 곧 상대 우체통 쪽 사람이다.
+호칭은 양쪽 다 내가 정한다. 가족, 연인, 친구 모두 같은 모양이라 관계 종류는 두지 않는다.
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| `id` | INTEGER, PK | 자동 증가 |
+| `user_id` | INTEGER, FK → users.id | 관계를 만든 사람. 본인만 보고 고친다 |
+| `device_id` | TEXT, FK → devices.id | 내 우체통. 편지는 이 우체통의 짝으로 간다 |
+| `title_for_them` | VARCHAR(10) | 내가 상대를 부르는 호칭 ("할아버지", "자기") |
+| `title_for_me` | VARCHAR(10) | 상대가 나를 부르는 호칭 ("손자", "여보") |
+| `created_at` | TIMESTAMPTZ | 만든 시각 |
+
+- 고유: `(user_id, device_id, title_for_them)` (`uq_relationships_user_device_title`). 같은 호칭으로 두 사람을 만들면 받는 사람을 고를 때 헷갈린다.
+- 인덱스: `(user_id, device_id)`
+- 관계를 고치거나 지워도 이미 보낸 편지의 호칭은 `letters`에 따로 저장돼 있어서 바뀌지 않는다.
+
 ## letters
 
 웹 편지와 버튼 답장을 모두 여기에 저장한다.
@@ -80,11 +101,13 @@ devices.pair_id ── devices.id (서로를 가리킴)
 | 컬럼 | 타입 | 설명 |
 |---|---|---|
 | `id` | INTEGER, PK | 자동 증가 (identity) |
-| `from_device` | TEXT, FK → devices.id, NULL | 보낸 우체통 (버튼 답장). 가족이 웹에서 보낸 편지는 NULL |
-| `to_device` | TEXT, FK → devices.id, NULL | 받는 우체통. 짝 우체통이 없는 우체통의 답장은 NULL |
+| `from_device` | TEXT, FK → devices.id, NULL | 편지가 나간 우체통. 웹 편지는 보낸 사람의 내 우체통, 버튼 답장은 버튼을 누른 우체통. 상대 우체통 구조 전에 보낸 웹 편지는 NULL |
+| `to_device` | TEXT, FK → devices.id, NULL | 편지가 인쇄되는 우체통 (나간 우체통의 짝). 짝이 없는 우체통의 답장은 NULL |
 | `from_user_id` | INTEGER, FK → users.id, NULL | 웹에서 보낸 가족. 인덱스 있음 |
 | `type` | TEXT | `text`, `quick` (`scan`은 나중에) |
-| `sender_name` | TEXT, NULL | 보낸 사람 이름. 웹 편지는 계정 이름, `quick`이면 우체통 이름을 넣는다 |
+| `sender_name` | TEXT, NULL | 보낸 사람 이름. 웹 편지는 닉네임(없으면 구글 이름), `quick`이면 우체통 이름을 넣는다 |
+| `recipient_title` | VARCHAR(10), NULL | 받는 사람 호칭 ("할아버지"). 보낼 때 관계의 `title_for_them`을 복사한다. 받는 사람을 고르지 않은 편지와 버튼 답장은 NULL |
+| `sender_title` | VARCHAR(10), NULL | 받는 사람이 보낸 사람을 부르는 호칭 ("손자"). 관계의 `title_for_me`를 복사한다 |
 | `content` | TEXT | 본문 또는 답장 문구 |
 | `image_path` | TEXT, NULL | 손편지 스캔용. 지금은 쓰지 않는다 |
 | `created_at` | TIMESTAMPTZ | 보낸 시각 |

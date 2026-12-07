@@ -75,6 +75,9 @@ class PrintableLetter:
     sender_name: str
     content: str
     created_at: datetime
+    # 받는 사람 호칭("할아버지")과 상대가 나를 부르는 호칭("손자"). 관계 없이 보낸 편지는 빈 문자열이다.
+    recipient_title: str = ""
+    sender_title: str = ""
 
     @classmethod
     def from_event_data(cls, data: dict) -> PrintableLetter:
@@ -83,6 +86,8 @@ class PrintableLetter:
             sender_name=data.get("sender_name") or "",
             content=data.get("content", ""),
             created_at=parse_utc_datetime(data["created_at"]),
+            recipient_title=data.get("recipient_title") or "",
+            sender_title=data.get("sender_title") or "",
         )
 
 
@@ -217,7 +222,8 @@ def render_text_letter(letter: PrintableLetter) -> Image.Image:
     body_font = load_font("body", BODY_FONT_SIZE)
     lines = wrap_by_character(clean_text(letter.content), body_font, CONTENT_WIDTH)
     body_line_px = round(BODY_FONT_SIZE * BODY_LINE_HEIGHT)
-    canvas = _Canvas(max_height=600 + body_line_px * len(lines))
+    # 받는 사람 호칭 한 줄이 더 들어갈 수 있어서 그만큼 여유를 둔다.
+    canvas = _Canvas(max_height=680 + body_line_px * len(lines))
 
     canvas.space(24)
     canvas.envelope()
@@ -226,12 +232,16 @@ def render_text_letter(letter: PrintableLetter) -> Image.Image:
     canvas.space(8)
     canvas.rule()
     canvas.space(24)
+    recipient = clean_text(letter.recipient_title)
+    if recipient:
+        canvas.text(f"{recipient}께", load_font("display", SIGNATURE_FONT_SIZE))
+        canvas.space(12)
     for line in lines:
         canvas.text(line, body_font, line_height=BODY_LINE_HEIGHT)
     canvas.space(16)
     canvas.rule()
     canvas.space(16)
-    sender = clean_text(letter.sender_name)
+    sender = " ".join(part for part in (clean_text(letter.sender_title), clean_text(letter.sender_name)) if part)
     if sender:
         canvas.text(f"{sender} 드림", load_font("display", SIGNATURE_FONT_SIZE), align="right")
     canvas.space(16)

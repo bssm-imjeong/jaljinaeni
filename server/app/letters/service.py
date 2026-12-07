@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.devices.model import Device
 from app.letters.model import Letter
 from app.letters.schemas import LetterCreate
+from app.relationships.model import Relationship
 from app.users.model import User
 
 
@@ -15,8 +16,14 @@ class NoPairDeviceError(Exception):
     """내 우체통에 짝(상대 우체통)이 없어서 편지를 보낼 곳이 없다."""
 
 
+class RelationshipNotFoundError(Exception):
+    """받는 사람으로 고른 관계가 없거나, 내 관계가 아니거나, 다른 우체통의 관계다."""
+
+
 def send_letter(db: Session, my_device: Device, user: User, letter_in: LetterCreate) -> Letter:
-    """웹에서 쓴 편지를 내 우체통(my_device)의 짝, 곧 상대 우체통으로 보낸다. 보낸 사람 이름은 계정 이름이다.
+    """웹에서 쓴 편지를 내 우체통(my_device)의 짝, 곧 상대 우체통으로 보낸다.
+
+    보낸 사람 이름은 닉네임(없으면 구글 이름)이다. 받는 사람(relationship_id)을 고르면 그 호칭을 편지에 복사해 둔다.
 
     QR로 등록한 우체통은 내 우체통이다. 편지는 거기서 나가서 상대 우체통에서 인쇄된다.
     우체통이 있는지, 이 사용자가 등록했는지는 라우터에서 먼저 확인한다.
@@ -24,12 +31,20 @@ def send_letter(db: Session, my_device: Device, user: User, letter_in: LetterCre
     if my_device.pair_id is None:
         raise NoPairDeviceError
 
+    relationship = None
+    if letter_in.relationship_id is not None:
+        relationship = db.get(Relationship, letter_in.relationship_id)
+        if relationship is None or relationship.user_id != user.id or relationship.device_id != my_device.id:
+            raise RelationshipNotFoundError
+
     letter = Letter(
         from_device=my_device.id,
         to_device=my_device.pair_id,
         from_user_id=user.id,
         type="text",
-        sender_name=user.name,
+        sender_name=user.display_name,
+        recipient_title=relationship.title_for_them if relationship else None,
+        sender_title=relationship.title_for_me if relationship else None,
         content=letter_in.content,
     )
     db.add(letter)

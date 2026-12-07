@@ -18,6 +18,10 @@ export interface Letter {
   from_user: LetterSender | null;
   type: LetterType;
   sender_name: string | null;
+  /** 받는 사람 호칭 ("할아버지"). 받는 사람을 고르지 않은 편지와 버튼 답장은 null */
+  recipient_title: string | null;
+  /** 받는 사람이 보낸 사람을 부르는 호칭 ("손자") */
+  sender_title: string | null;
   content: string;
   status: LetterStatus;
   created_at: string;
@@ -72,15 +76,36 @@ export interface Device {
   alerts: DeviceAlert[];
 }
 
-/** 보낸 사람 이름은 보내지 않는다. 서버가 로그인한 구글 계정 이름을 쓴다. */
+/** 보낸 사람 이름은 보내지 않는다. 서버가 내 닉네임을 쓴다. */
 export interface CreateLetterRequest {
   content: string;
+  /** 받는 사람(내 관계). 고르면 호칭이 편지에 찍힌다. */
+  relationship_id?: number;
+}
+
+/** 편지를 주고받는 상대 한 사람과의 관계. 호칭은 양쪽 다 내가 정한다. */
+export interface Relationship {
+  id: number;
+  device_id: string;
+  /** 내가 상대를 부르는 호칭 ("할아버지") */
+  title_for_them: string;
+  /** 상대가 나를 부르는 호칭 ("손자") */
+  title_for_me: string;
+  created_at: string;
+}
+
+export interface RelationshipRequest {
+  title_for_them: string;
+  title_for_me: string;
 }
 
 export interface User {
   id: number;
   email: string;
+  /** 구글 계정 이름 */
   name: string;
+  /** 직접 정한 닉네임. 아직 안 정했으면 null */
+  nickname: string | null;
   picture_url: string | null;
 }
 
