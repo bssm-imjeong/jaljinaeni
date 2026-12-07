@@ -63,3 +63,14 @@ def list_residents(db: Session, device_id: str) -> list[Resident]:
         .order_by(Resident.sort_order, Resident.id)
     )
     return list(db.scalars(statement))
+
+
+def device_info_data(db: Session, device_id: str) -> dict[str, object]:
+    """device_info 이벤트 data (docs/API.md). 우체통 화면은 로그인이 없어서 REST 대신 이걸로 받는다."""
+    device = db.get(Device, device_id)
+    return {
+        "name": device.name if device is not None else "",
+        "residents": [
+            {"id": resident.id, "name": resident.name} for resident in list_residents(db, device_id)
+        ],
+    }

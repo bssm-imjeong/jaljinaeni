@@ -50,6 +50,7 @@ def test_malformed_and_unknown_events_do_not_close_connection(client, db):
 def test_new_connection_with_same_id_closes_previous_one(client):
     with client.websocket_connect("/ws/device/mailbox-a") as first:
         first.send_json({"event": "hello", "data": {}})
+        assert first.receive_json()["event"] == "device_info"
         with client.websocket_connect("/ws/device/mailbox-a") as second:
             second.send_json({"event": "hello", "data": {}})
             with pytest.raises(WebSocketDisconnect) as error:

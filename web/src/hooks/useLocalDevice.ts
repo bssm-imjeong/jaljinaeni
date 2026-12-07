@@ -24,6 +24,7 @@ export function useLocalStatus(baseURL: string) {
 
 export type MailboxPress =
   | { kind: 'quick-reply'; reply: QuickReply }
+  | { kind: 'reply-sender'; residentId: number | null }
   | { kind: 'read' }
   | { kind: 'paper-loaded' };
 
@@ -34,6 +35,7 @@ export function useMailboxPress(baseURL: string) {
   return useMutation({
     mutationFn: async (press: MailboxPress): Promise<PressResult> => {
       if (press.kind === 'quick-reply') return client.pressQuickReply(press.reply);
+      if (press.kind === 'reply-sender') return client.chooseReplySender(press.residentId);
       if (press.kind === 'read') return client.pressRead();
       await client.retryPrinter();
       return 'sent';

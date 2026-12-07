@@ -8,8 +8,11 @@ import axios from 'axios';
 export const DEFAULT_LOCAL_API_URL = 'http://localhost:8765';
 
 export type QuickReply = 'thanks' | 'love' | 'miss';
-/** sent: 서버로 보냄 / queued: 연결이 없어 모아 둠 / ignored: 3초 안에 또 눌러서 무시 */
-export type PressResult = 'sent' | 'queued' | 'ignored';
+/**
+ * sent: 서버로 보냄 / queued: 연결이 없어 모아 둠 / ignored: 3초 안에 또 눌러서 무시
+ * choosing: 어르신이 여럿이라 "누가 보내세요?"에서 고르는 중
+ */
+export type PressResult = 'sent' | 'queued' | 'ignored' | 'choosing';
 
 export interface UnreadLetter {
   id: number;
@@ -22,6 +25,19 @@ export interface UnreadLetter {
 export interface LastQuickReply {
   reply: QuickReply;
   pressed_at: string;
+}
+
+/** 우체통을 같이 쓰는 어르신 (서버가 에이전트에 알려 준다) */
+export interface LocalResident {
+  id: number;
+  name: string;
+}
+
+/** "누가 보내세요?"에서 고르는 중인 답장 */
+export interface PendingReply {
+  reply: QuickReply;
+  /** 이만큼 지나면 고르지 않은 채로 보낸다 */
+  seconds_left: number;
 }
 
 export interface LocalStatus {
@@ -42,6 +58,10 @@ export interface LocalStatus {
   /** 가족 연결 QR이 있는지. 옛 에이전트는 이 값을 안 준다 */
   join_qr?: boolean;
   last_quick_reply: LastQuickReply | null;
+  /** 이 우체통의 어르신. 옛 에이전트는 이 값을 안 준다 */
+  residents?: LocalResident[];
+  /** "누가 보내세요?"에서 고르는 중인 답장. 옛 에이전트는 이 값을 안 준다 */
+  pending_reply?: PendingReply | null;
 }
 
 /** 스피커 소리 테스트 (/device/:deviceId/sound-test) */
@@ -79,6 +99,11 @@ export function createLocalApiClient(baseURL: string) {
     },
     async pressQuickReply(reply: QuickReply): Promise<PressResult> {
       const response = await client.post<PressResponse>('/quick-reply', { reply });
+      return response.data.result;
+    },
+    /** "누가 보내세요?"에서 고른 어르신으로 답장을 보낸다. null이면 우리 집(우체통 이름) */
+    async chooseReplySender(residentId: number | null): Promise<PressResult> {
+      const response = await client.post<PressResponse>('/quick-reply/sender', { resident_id: residentId });
       return response.data.result;
     },
     async pressRead(): Promise<PressResult> {

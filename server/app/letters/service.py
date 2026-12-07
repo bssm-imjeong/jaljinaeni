@@ -1,10 +1,14 @@
+import logging
+
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.devices.model import Device
+from app.devices.model import Device, Resident
 from app.letters.model import Letter
 from app.letters.schemas import LetterCreate
 from app.users.model import User
+
+logger = logging.getLogger(__name__)
 
 
 class DeviceNotFoundError(Exception):
@@ -51,22 +55,32 @@ QUICK_REPLY_TEXTS = {
 }
 
 
-def create_quick_reply(db: Session, from_device_id: str, reply: str) -> Letter:
+def create_quick_reply(db: Session, from_device_id: str, reply: str, resident_id: int | None = None) -> Letter:
     """우체통 버튼 답장을 quick 편지로 저장한다. 짝(상대) 우체통으로 보내서 인쇄한다.
 
     상대 쪽 사람은 웹 편지함에서 받은 편지로 본다. 짝이 없으면 to_device는 비어 있다.
-    보낸 사람 이름은 우체통 이름을 넣는다 (docs/DB.md letters.sender_name).
+    보낸 사람 이름은 우체통 화면 "누가 보내세요?"에서 고른 어르신 이름(resident_id)이다.
+    고르지 않았거나 이 우체통의 어르신이 아니면 우체통 이름을 넣는다 (docs/DB.md letters.sender_name).
     reply는 QUICK_REPLY_TEXTS에 있는 코드여야 한다. 확인은 부르는 쪽에서 한다.
     """
     from_device = db.get(Device, from_device_id)
     if from_device is None:
         raise DeviceNotFoundError
 
+    sender_name = from_device.name
+    if resident_id is not None:
+        resident = db.get(Resident, resident_id)
+        if resident is not None and resident.device_id == from_device.id:
+            sender_name = resident.name
+        else:
+            # 다른 우체통의 어르신이면 그 값만 버린다 (docs/API.md).
+            logger.warning("device %s sent resident %s of another device; ignored", from_device.id, resident_id)
+
     letter = Letter(
         from_device=from_device.id,
         to_device=from_device.pair_id,
         type="quick",
-        sender_name=from_device.name,
+        sender_name=sender_name,
         content=QUICK_REPLY_TEXTS[reply],
     )
     db.add(letter)

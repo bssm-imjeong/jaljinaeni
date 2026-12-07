@@ -33,6 +33,7 @@ def test_hello_resends_unprinted_letters_oldest_first(client, db):
 
     with client.websocket_connect("/ws/device/mailbox-a") as websocket:
         websocket.send_json({"event": "hello", "data": {"version": "0.1.0", "printer_ok": True}})
+        assert websocket.receive_json()["event"] == "device_info"
         first = websocket.receive_json()
         second = websocket.receive_json()
 
@@ -48,6 +49,7 @@ def test_printed_sets_printed_at_and_stops_resend(client, db):
 
     with client.websocket_connect("/ws/device/mailbox-a") as websocket:
         websocket.send_json({"event": "hello", "data": {}})
+        assert websocket.receive_json()["event"] == "device_info"
         assert websocket.receive_json()["data"]["id"] == letter.id
         websocket.send_json({"event": "printed", "data": {"letter_id": letter.id}})
         websocket.send_json({"event": "heartbeat", "data": {}})
