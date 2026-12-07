@@ -289,9 +289,12 @@ class MailboxController:
             self._last_quick_reply = {"reply": reply, "pressed_at": _utc_now_iso()}
         return result
 
-    async def press_read(self) -> str:
-        """화면의 "다 읽었어요" 버튼. PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED 를 돌려준다."""
-        return await self._press("read", {"source": "button"}, label="read")
+    async def press_read(self, source: str = "button") -> str:
+        """읽음을 보낸다. 화면의 "다 읽었어요" 버튼은 button, 종이를 꺼낸 것을 센서가 알아채면 sensor.
+
+        PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED 를 돌려준다.
+        """
+        return await self._press("read", {"source": source}, label="read")
 
     async def _press(self, event: str, data: dict[str, Any], label: str) -> str:
         now = self._clock()

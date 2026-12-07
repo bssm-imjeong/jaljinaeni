@@ -67,6 +67,11 @@ class Config:
     local_api_allowed_origins: tuple[str, ...]
     # 가족 연결 QR에 넣는 주소 (https://.../join/{등록 코드}). 없으면 QR을 보여주지 않는다
     join_url: str | None
+    # 깃발 서보 각도 (docs/DEVICE.md 5장). 조립한 뒤 맞춘다
+    flag_up_angle: int
+    flag_down_angle: int
+    # 적외선 센서 DO가 종이를 보면 LOW가 되는지 (HW-511은 LOW)
+    paper_sensor_active_low: bool
 
     @property
     def device_ws_url(self) -> str:
@@ -95,4 +100,7 @@ def load_config() -> Config:
         local_api_port=_int_env("LOCAL_API_PORT", 8765),
         local_api_allowed_origins=_list_env("LOCAL_API_ALLOWED_ORIGINS", DEFAULT_LOCAL_API_ALLOWED_ORIGINS),
         join_url=os.getenv("JOIN_URL", "").strip() or None,
+        flag_up_angle=_int_env("FLAG_UP_ANGLE", 90),
+        flag_down_angle=_int_env("FLAG_DOWN_ANGLE", 0),
+        paper_sensor_active_low=_bool_env("PAPER_SENSOR_ACTIVE_LOW", default=True),
     )
