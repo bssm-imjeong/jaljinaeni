@@ -6,11 +6,7 @@ import { MailboxIcon } from '../components/MailboxIcon';
 import { PageLayout } from '../components/PageLayout';
 import { useGoogleLogin, useMe } from '../hooks/useMe';
 import { GOOGLE_CLIENT_ID, renderGoogleButton } from '../lib/googleIdentity';
-
-/** 로그인한 뒤 돌아갈 주소. 다른 사이트로 보내지 않게 우리 경로(/...)만 받는다. */
-function safeNextPath(next: string | null): string {
-  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
-}
+import { safeNextPath } from '../lib/safeNextPath';
 
 /** /login 구글 로그인 (피그마 "08 로그인") */
 export function LoginPage() {

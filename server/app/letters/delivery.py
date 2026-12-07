@@ -28,6 +28,8 @@ def to_new_letter_data(letter: Letter) -> dict[str, Any]:
         "id": letter.id,
         "type": letter.type,
         "sender_name": letter.sender_name,
+        "recipient_title": letter.recipient_title,
+        "sender_title": letter.sender_title,
         "content": letter.content,
         "created_at": letter.created_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
     }

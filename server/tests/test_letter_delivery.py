@@ -41,7 +41,15 @@ def test_hello_resends_unprinted_letters_oldest_first(client, db):
     assert [first["data"]["id"], second["data"]["id"]] == [older.id, newer.id]
     assert first["data"]["content"] == "첫 번째"
     assert first["data"]["created_at"].endswith("Z")
-    assert set(first["data"]) == {"id", "type", "sender_name", "content", "created_at"}
+    assert set(first["data"]) == {
+        "id",
+        "type",
+        "sender_name",
+        "recipient_title",
+        "sender_title",
+        "content",
+        "created_at",
+    }
 
 
 def test_printed_sets_printed_at_and_stops_resend(client, db):

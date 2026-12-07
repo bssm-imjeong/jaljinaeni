@@ -16,6 +16,13 @@ class User(Base):
     google_sub: Mapped[str] = mapped_column(String(255), unique=True)
     email: Mapped[str] = mapped_column(String(255))
     name: Mapped[str] = mapped_column(String(50))
+    # 내가 정한 닉네임. 편지에 보내는 사람 이름으로 찍힌다. 정하기 전에는 비어 있다.
+    nickname: Mapped[str | None] = mapped_column(String(20), nullable=True)
     picture_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
     last_login_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
+
+    @property
+    def display_name(self) -> str:
+        """편지와 화면에 쓰는 이름: 닉네임이 있으면 닉네임, 없으면 구글 이름"""
+        return self.nickname or self.name
