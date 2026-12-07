@@ -269,3 +269,16 @@ async def test_watch_loop_sends_read_when_sensor_stops_seeing_paper(mailbox, mon
     task.cancel()
 
     assert ("read", {"source": "sensor"}) in sender.sent
+
+
+async def test_arcade_reply_right_after_paper_taken_out_is_sent(mailbox):
+    # 종이를 꺼내자마자(센서 읽음) 아케이드 버튼을 눌러도 답장이 가고 부저가 울린다.
+    controller, device, sender, log, _ = mailbox
+    await _print(controller, _letter())
+    await device.paper_removed()
+    log.clear()
+
+    await device.press("thanks")
+
+    assert ("quick_reply", {"reply": "thanks"}) in sender.sent
+    assert ("beep", 1) in log
