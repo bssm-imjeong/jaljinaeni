@@ -14,7 +14,8 @@ import uvicorn
 from agent.config import DEVICE_DIR, Config, load_config
 from agent.controller import MailboxController
 from agent.local_api import create_local_api
-from agent.hardware import MailboxHardware
+from agent.hardware import SOUNDS_CACHE_DIR, MailboxHardware
+from agent.sender_voice import SenderVoiceCache, http_base_from_ws
 from agent.printer import CupsPrinter, EscposPrinter, FilePrinter, Printer
 from agent.sound import SoundPlayer, run_sound_command
 from agent.ws_client import ServerConnection
@@ -46,6 +47,7 @@ async def main() -> None:
         flag_up_angle=config.flag_up_angle,
         flag_down_angle=config.flag_down_angle,
         paper_sensor_active_low=config.paper_sensor_active_low,
+        voice_cache=SenderVoiceCache(SOUNDS_CACHE_DIR, http_base_from_ws(config.server_ws_url)),
     )
     hardware.attach()
     sound = SoundPlayer()

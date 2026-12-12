@@ -37,10 +37,15 @@ from pathlib import Path
 from typing import Any
 
 from agent.controller import PRESS_IGNORED, MailboxController
+from agent.sender_voice import SenderVoiceCache
 
 logger = logging.getLogger(__name__)
 
 SOUNDS_DIR = Path(__file__).resolve().parent.parent / "assets" / "sounds"
+# 서버에서 받은 보낸 사람 이름 안내음 (agent/sender_voice.py)
+SOUNDS_CACHE_DIR = SOUNDS_DIR / "cache"
+# 인쇄가 끝났는데 이름 안내음을 아직 받는 중이면 이만큼만 기다린다(초)
+SENDER_VOICE_WAIT_SECONDS = 3.0
 
 BUTTON_PINS = {"thanks": 5, "love": 6, "miss": 13}
 LED_PIN = 23
@@ -91,10 +96,14 @@ class PromptPlayer:
         self._proc: subprocess.Popen[bytes] | None = None
 
     def find(self, name: str) -> Path | None:
-        for ext in (".mp3", ".wav"):
-            path = self.folder / f"{name}{ext}"
-            if path.exists():
-                return path
+        # 직접 넣은 파일(folder)이 서버에서 받은 파일(cache)보다 먼저다
+        if not name:
+            return None
+        for folder in (self.folder, self.folder / "cache"):
+            for ext in (".mp3", ".wav"):
+                path = folder / f"{name}{ext}"
+                if path.exists():
+                    return path
         return None
 
     def command(self, path: Path) -> list[str]:
@@ -213,8 +222,10 @@ class MailboxHardware:
         flag_down_angle: int = 0,
         paper_sensor_active_low: bool = True,
         clock: Callable[[], float] = time.monotonic,
+        voice_cache: SenderVoiceCache | None = None,
     ) -> None:
         self._controller = controller
+        self._voice_cache = voice_cache
         self._use_gpio = use_gpio
         self._sounds = sounds or PromptPlayer()
         self._flag_up_angle = flag_up_angle
@@ -234,6 +245,8 @@ class MailboxHardware:
     def attach(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._controller.on_letter_printed = self._on_letter_printed
+        if self._voice_cache is not None:
+            self._controller.on_letter_received = self._on_letter_received
         self._controller.on_pressed = self._on_pressed
         if self._use_gpio:
             self._setup_gpio()
@@ -332,10 +345,17 @@ class MailboxHardware:
         if self._buzzer is not None:
             # 부저 소리가 끝난 뒤 음성을 낸다. 부저가 없으면 바로 낸다
             await asyncio.sleep(BUZZER_TO_VOICE_DELAY)
+        if self._voice_cache is not None:
+            await self._voice_cache.wait(sound_name_for_sender(data.get("sender_name")), SENDER_VOICE_WAIT_SECONDS)
         self._sounds.play(self._letter_sound(data))
         # 시연 편지(종이 없이 화면에만 나옴)는 센서로 볼 종이가 없다
         if self._paper_sensor is not None and not data.get("demo"):
             self.paper_watcher.arm(self._clock())
+
+    def _on_letter_received(self, data: dict[str, Any]) -> None:
+        """인쇄 전에 보낸 사람 이름 안내음을 받기 시작한다."""
+        if self._voice_cache is not None:
+            self._voice_cache.prefetch(sound_name_for_sender(data.get("sender_name")), data)
 
     def _letter_sound(self, data: dict[str, Any]) -> str:
         """보낸 사람 이름 안내음이 있으면 그것, 없으면 기본 도착 안내음."""

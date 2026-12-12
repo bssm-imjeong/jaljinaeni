@@ -18,6 +18,10 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(50))
     # 내가 정한 닉네임. 편지에 보내는 사람 이름으로 찍힌다. 정하기 전에는 비어 있다.
     nickname: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # 보낸 사람 이름 안내음 상태: queued / done / failed. 만든 적 없으면 비어 있다 (docs/DB.md)
+    voice_state: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # 안내음을 만들 때 쓴 이름. 지금 이름(display_name)과 다르면 안 쓴다
+    voice_name: Mapped[str | None] = mapped_column(String(50), nullable=True)
     picture_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
     last_login_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)

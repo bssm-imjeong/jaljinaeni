@@ -5,3 +5,4 @@ __pycache__/
 out/
 assets/fonts/*.ttf
 assets/fonts/*.otf
+assets/sounds/cache/

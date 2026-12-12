@@ -62,6 +62,8 @@ devices.pair_id ── devices.id (서로를 가리킴)
 | `email` | TEXT | 구글 이메일 |
 | `name` | TEXT | 구글 이름. 로그인할 때마다 구글 값으로 맞춘다 |
 | `nickname` | VARCHAR(20), NULL | 직접 정한 닉네임. 편지의 보낸 사람 이름이 된다. NULL이면 웹이 닉네임 정하기 화면을 먼저 보여준다 |
+| `voice_state` | VARCHAR(10), NULL | 보낸 사람 이름 안내음 상태 `queued` / `done` / `failed`. 만든 적 없으면 NULL (API.md "보낸 사람 이름 안내음") |
+| `voice_name` | VARCHAR(50), NULL | 안내음을 만들 때 쓴 이름. 편지의 `sender_name`과 같을 때만 우체통에 보낸다. 파일은 `VOICES_DIR/<id>.wav` (마이그레이션 0004) |
 | `picture_url` | TEXT, NULL | 프로필 사진 |
 | `created_at` | TIMESTAMPTZ | 처음 로그인한 시각 |
 | `last_login_at` | TIMESTAMPTZ | 마지막 로그인 시각 |

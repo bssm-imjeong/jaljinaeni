@@ -303,3 +303,38 @@ async def test_letter_from_sender_sound_when_file_exists(mailbox):
     await _print(controller, _letter())
 
     assert log == [("flag", "up"), ("led", "on"), ("beep", 2), ("sound", "letter_from_도윤")]
+
+
+class FakeVoiceCache:
+    def __init__(self, log):
+        self.log = log
+
+    def prefetch(self, sound_name, data):
+        self.log.append(("prefetch", sound_name, data.get("sender_voice_url")))
+
+    async def wait(self, sound_name, timeout):
+        self.log.append(("wait", sound_name))
+
+
+async def test_sender_voice_prefetched_before_print_and_awaited(mailbox):
+    controller, device, sender, log, now = mailbox
+    device._voice_cache = FakeVoiceCache(log)
+    controller.on_letter_received = device._on_letter_received
+    letter = {**_letter(), "sender_voice_url": "/api/voices/abc"}
+
+    await controller._enqueue_letter(letter)
+    await _print(controller, letter)
+
+    assert log[0] == ("prefetch", "letter_from_도윤", "/api/voices/abc")
+    assert ("wait", "letter_from_도윤") in log
+    # 파일이 없으면 기본 안내음
+    assert log[-1] == ("sound", "letter_arrived")
+
+
+def test_prompt_player_finds_cache_folder(tmp_path):
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / "letter_from_도윤.wav").write_bytes(b"x")
+    player = hardware.PromptPlayer(folder=tmp_path, device="")
+
+    assert player.find("letter_from_도윤") == tmp_path / "cache" / "letter_from_도윤.wav"
+    assert player.find("") is None

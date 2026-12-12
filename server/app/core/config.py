@@ -36,6 +36,22 @@ class Settings(BaseSettings):
     SESSION_COOKIE_SECURE: bool = True
     SESSION_MAX_AGE_DAYS: int = 30
 
+    # 보낸 사람 이름 안내음 (docs/API.md sender_voice_url). TTS_API_KEY가 비면 기능을 끈다.
+    TTS_API_URL: str = ""
+    TTS_API_KEY: str = ""
+    TTS_VOICE: str = "jemin_TTS"
+    # TTS 작업 상태를 묻는 간격(초)과 최대 대기 시간(초)
+    TTS_POLL_SECONDS: float = 5.0
+    TTS_TIMEOUT_SECONDS: float = 600.0
+    # 만든 안내음 wav를 두는 폴더 (compose.yaml voices 볼륨)
+    VOICES_DIR: str = "data/voices"
+    # 우체통이 안내음을 받는 서명 링크의 유효 기간(일)
+    VOICE_LINK_MAX_AGE_DAYS: int = 30
+
+    @property
+    def tts_enabled(self) -> bool:
+        return bool(self.TTS_API_URL and self.TTS_API_KEY)
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
