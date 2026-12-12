@@ -73,6 +73,7 @@ export GPIOZERO_PIN_FACTORY=lgpio
 2. 부저를 짧게 한 번 울려서 눌렸다는 걸 알려준다.
 3. "편지 있음" 상태였으면 깃발을 내리고 LED를 끈다.
 4. 3초 동안은 다시 눌러도 무시한다. 답장 버튼끼리, 읽음끼리 따로 센다. 종이를 꺼내(센서 읽음) 바로 답장을 눌러도 답장은 간다.
+5. 답장할 편지(인쇄된 뒤 아직 답장 안 한 편지)가 없으면 답장 버튼은 서버에 보내지 않는다. 부저·깃발·LED 없이 안내음 `no_letter`("아직 온 편지가 없어요")만 낸다 (SPEC F4).
 
 서버가 `quick_reply`를 받으면 읽음 처리도 같이 하므로 `read`를 따로 보내지 않는다.
 
@@ -276,7 +277,7 @@ curl -X POST localhost:8765/demo/letter -H 'Content-Type: application/json' \
 | GET | `/join-qr` | 가족 연결 QR PNG. `JOIN_URL`이 비어 있으면 404 |
 | POST | `/demo/letter` | 시연 편지 주입 `{"sender_name", "content"}` → `{"id"}` |
 
-- 버튼 응답은 `{"result": "sent" | "queued" | "ignored" | "choosing"}`. `queued`는 연결이 없어 모아 둔 것(최대 10개), `ignored`는 3초 안에 또 누른 것, `choosing`은 누가 보내는지 고르는 중인 것이다.
+- 버튼 응답은 `{"result": "sent" | "queued" | "ignored" | "choosing" | "no_letter"}`. `queued`는 연결이 없어 모아 둔 것(최대 10개), `ignored`는 3초 안에 또 누른 것, `choosing`은 누가 보내는지 고르는 중인 것, `no_letter`는 답장할 편지가 없어 보내지 않은 것이다 (화면에 "아직 온 편지가 없어요"를 3초 보여준다).
 - "누가 보내세요?" (docs/SPEC.md): 어르신이 2명 이상이면 답장 버튼(아케이드·화면)을 눌러도 10초 동안 보내지 않고 화면에서 고르기를 기다린다. 부저와 소리는 바로 난다. 10초가 지나면 `resident_id` 없이 보내고, 그사이 다른 답장을 누르면 앞 답장을 먼저 그대로 보낸다. 어르신이 1명이면 묻지 않고 그 사람으로, `device_info`를 아직 못 받았으면 묻지 않고 바로 보낸다.
 - 답장이나 읽음을 누르면 `unread_letters`가 비워진다. 서버도 그 우체통이 받은 편지를 모두 읽음으로 바꾼다.
 - `unread_letters`는 에이전트 메모리에만 있다. 에이전트를 다시 켜면 비어 있다.

@@ -18,6 +18,7 @@
 동작
 - 편지 인쇄 완료 → 깃발 올림 → LED 켬 → 부저 두 번 → 안내음 letter_from_<보낸 사람>(없으면 letter_arrived) → 종이 센서 지켜보기 시작
 - 버튼 누름 → 서버로 답장(controller) → 부저 한 번 → 안 읽은 편지가 없으면 깃발 내림, LED 끔 → 안내음 reply_<코드>
+- 안 읽은 편지가 없을 때 답장 버튼 → 보내지 않음 → 안내음 no_letter ("아직 온 편지가 없어요")
 - 종이를 꺼냄(센서) → 서버로 read(source: sensor) → 깃발 내림, LED 끔 → 안내음 read_done
 - 안내음 파일: device/assets/sounds/<이름>.mp3 (mpg123) 또는 .wav (aplay). 없으면 조용히 넘어간다.
   출력 장치는 .env의 SOUND_DEVICE (예: hw:0,0). 비우면 기본 출력.
@@ -36,7 +37,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from agent.controller import PRESS_IGNORED, MailboxController
+from agent.controller import PRESS_IGNORED, PRESS_NO_LETTER, MailboxController
 from agent.sender_voice import SenderVoiceCache
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,7 @@ SOUND_LETTER_ARRIVED = "letter_arrived"
 SOUND_LETTER_FROM_PREFIX = "letter_from_"
 SOUND_REPLY = {"thanks": "reply_thanks", "love": "reply_love", "miss": "reply_miss"}
 SOUND_READ = "read_done"
+SOUND_NO_LETTER = "no_letter"
 
 
 
@@ -365,6 +367,10 @@ class MailboxHardware:
         return SOUND_LETTER_ARRIVED
 
     async def _on_pressed(self, label: str) -> None:
+        if label == PRESS_NO_LETTER:
+            # 편지가 없을 때 답장 버튼: 안내음만. 부저·깃발·LED는 그대로
+            self._sounds.play(SOUND_NO_LETTER)
+            return
         if label.startswith("quick_reply:"):
             self.beep(BUZZER_PRESSED_BEEPS)
             self._sounds.play(SOUND_REPLY.get(label.split(":", 1)[1], ""))

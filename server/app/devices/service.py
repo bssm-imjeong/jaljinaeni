@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -73,4 +73,30 @@ def device_info_data(db: Session, device_id: str) -> dict[str, object]:
         "residents": [
             {"id": resident.id, "name": resident.name} for resident in list_residents(db, device_id)
         ],
+        # 인쇄됐지만 아직 안 읽은 편지. 우체통 에이전트를 다시 켜도 답장 버튼이 동작하게 한다 (SPEC F4)
+        "unread_letters": [
+            {
+                "id": letter.id,
+                "type": letter.type,
+                "sender_name": letter.sender_name,
+                "content": letter.content,
+                "created_at": letter.created_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }
+            for letter in list_printed_unread_letters(db, device_id)
+        ],
     }
+
+
+# 우체통 화면이 기억하는 안 읽은 편지 수와 같다 (device/agent/controller.py REMEMBERED_UNREAD_LETTERS)
+UNREAD_LETTERS_IN_DEVICE_INFO = 10
+
+
+def list_printed_unread_letters(db: Session, device_id: str) -> list[Letter]:
+    """이 우체통으로 와서 인쇄됐지만 아직 안 읽은 편지. 오래된 순서, 최근 UNREAD_LETTERS_IN_DEVICE_INFO개."""
+    statement = (
+        select(Letter)
+        .where(Letter.to_device == device_id, Letter.printed_at.is_not(None), Letter.read_at.is_(None))
+        .order_by(Letter.created_at.desc(), Letter.id.desc())
+        .limit(UNREAD_LETTERS_IN_DEVICE_INFO)
+    )
+    return list(reversed(list(db.scalars(statement))))

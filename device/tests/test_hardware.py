@@ -338,3 +338,14 @@ def test_prompt_player_finds_cache_folder(tmp_path):
 
     assert player.find("letter_from_도윤") == tmp_path / "cache" / "letter_from_도윤.wav"
     assert player.find("") is None
+
+
+async def test_arcade_reply_without_letter_plays_no_letter_only(mailbox):
+    controller, device, sender, log, _ = mailbox
+
+    result = await device.press("thanks")
+
+    assert result == "no_letter"
+    assert sender.sent == []
+    # 부저·깃발·LED 없이 안내음만
+    assert log == [("sound", "no_letter")]

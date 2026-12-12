@@ -11,8 +11,9 @@ export type QuickReply = 'thanks' | 'love' | 'miss';
 /**
  * sent: 서버로 보냄 / queued: 연결이 없어 모아 둠 / ignored: 3초 안에 또 눌러서 무시
  * choosing: 어르신이 여럿이라 "누가 보내세요?"에서 고르는 중
+ * no_letter: 답장할 편지가 없어서 보내지 않음 ("아직 온 편지가 없어요")
  */
-export type PressResult = 'sent' | 'queued' | 'ignored' | 'choosing';
+export type PressResult = 'sent' | 'queued' | 'ignored' | 'choosing' | 'no_letter';
 
 export interface UnreadLetter {
   id: number;

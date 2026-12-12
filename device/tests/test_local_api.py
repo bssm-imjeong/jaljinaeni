@@ -103,12 +103,14 @@ def test_read_sends_button_source(setup):
 
 
 def test_presses_within_three_seconds_are_ignored(setup):
-    client, _, sender, clock = setup
+    client, controller, sender, clock = setup
+    _unread(controller, 1)
 
     assert client.post("/quick-reply", json={"reply": "thanks"}).json() == {"result": "sent"}
     clock.now += 2.9
     assert client.post("/quick-reply", json={"reply": "love"}).json() == {"result": "ignored"}
     clock.now += 0.2
+    _unread(controller, 2)
     assert client.post("/quick-reply", json={"reply": "miss"}).json() == {"result": "sent"}
 
     assert [data for _, data, _ in sender.sent] == [{"reply": "thanks"}, {"reply": "miss"}]
@@ -117,6 +119,7 @@ def test_presses_within_three_seconds_are_ignored(setup):
 def test_reply_right_after_read_is_not_ignored(setup):
     # 종이를 꺼내(센서 읽음) 바로 답장 버튼을 눌러도 답장은 간다. 답장과 읽음은 따로 센다.
     client, controller, sender, clock = setup
+    _unread(controller, 1)
 
     assert client.post("/read").json() == {"result": "sent"}
     clock.now += 0.5
@@ -128,8 +131,9 @@ def test_reply_right_after_read_is_not_ignored(setup):
 
 
 def test_offline_press_is_queued(setup):
-    client, _, sender, _ = setup
+    client, controller, sender, _ = setup
     sender.connected = False
+    _unread(controller, 1)
 
     assert client.post("/quick-reply", json={"reply": "love"}).json() == {"result": "queued"}
     assert client.get("/status").json()["connected"] is False
@@ -161,8 +165,9 @@ async def test_printed_letter_becomes_unread():
 
 
 def test_status_remembers_last_quick_reply(setup):
-    client, *_ = setup
+    client, controller, *_ = setup
     assert client.get("/status").json()["last_quick_reply"] is None
+    _unread(controller, 1)
 
     client.post("/quick-reply", json={"reply": "miss"})
 
@@ -201,3 +206,40 @@ def test_printer_retry_endpoint(setup):
     body = client.get("/status").json()
     assert body["print_failed"] is False
     assert body["waiting_letter_count"] == 0
+
+
+def test_reply_without_letter_is_not_sent(setup):
+    client, controller, sender, clock = setup
+
+    assert client.post("/quick-reply", json={"reply": "thanks"}).json() == {"result": "no_letter"}
+    assert sender.sent == []
+    assert client.get("/status").json()["last_quick_reply"] is None
+
+    # 편지가 오면 바로(쿨다운 없이) 보낼 수 있고, 답장한 뒤에는 다시 no_letter
+    _unread(controller, 1)
+    assert client.post("/quick-reply", json={"reply": "thanks"}).json() == {"result": "sent"}
+    clock.now += 3.1
+    assert client.post("/quick-reply", json={"reply": "love"}).json() == {"result": "no_letter"}
+    assert [data for _, data, _ in sender.sent] == [{"reply": "thanks"}]
+
+
+def test_reply_after_reading_is_still_sent(setup):
+    # 종이를 꺼내 읽은 뒤에도 답장 안 한 편지라 답장은 간다
+    client, controller, sender, clock = setup
+    _unread(controller, 1)
+    client.post("/read")
+    clock.now += 0.5
+
+    assert client.post("/quick-reply", json={"reply": "miss"}).json() == {"result": "sent"}
+
+
+def test_device_info_restores_unread_after_restart(setup):
+    client, controller, sender, _ = setup
+    import asyncio
+
+    asyncio.run(controller.handle_server_event(
+        "device_info", {"name": "x", "residents": [], "unread_letters": [_letter_data(7)]}
+    ))
+
+    assert [letter["id"] for letter in client.get("/status").json()["unread_letters"]] == [7]
+    assert client.post("/quick-reply", json={"reply": "thanks"}).json() == {"result": "sent"}

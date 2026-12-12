@@ -165,3 +165,27 @@ def test_hello_sends_device_info_with_residents(client):
     assert message["data"]["name"] == "할머니 우체통"
     assert [resident["name"] for resident in message["data"]["residents"]] == ["할머니", "할아버지"]
     assert all(isinstance(resident["id"], int) for resident in message["data"]["residents"])
+
+
+def test_device_info_lists_printed_unread_letters(client, db):
+    from datetime import datetime, timezone
+
+    from app.letters.model import Letter
+
+    def add(content, printed, read):
+        now = datetime.now(timezone.utc)
+        db.add(Letter(from_device="mailbox-b", to_device="mailbox-a", type="text", sender_name="도윤",
+                      content=content, printed_at=now if printed else None, read_at=now if read else None))
+        db.commit()
+
+    add("인쇄됨 안 읽음", printed=True, read=False)
+    add("읽음", printed=True, read=True)
+    add("아직 인쇄 전", printed=False, read=False)
+
+    with client.websocket_connect("/ws/device/mailbox-a") as websocket:
+        websocket.send_json({"event": "hello", "data": {}})
+        message = websocket.receive_json()
+
+    unread = message["data"]["unread_letters"]
+    assert [letter["content"] for letter in unread] == ["인쇄됨 안 읽음"]
+    assert unread[0]["created_at"].endswith("Z")

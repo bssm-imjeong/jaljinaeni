@@ -346,7 +346,7 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 | 이벤트 | 방향 | data | 설명 |
 |---|---|---|---|
 | `hello` | 우체통 → 서버 | `{ "version": "0.1.0", "printer_ok": true }` | 연결 직후 한 번. 서버는 `device_info`를 보내고 안 인쇄된 편지를 다시 보낸다 |
-| `device_info` | 서버 → 우체통 | `{ "name": "할머니 우체통", "residents": [{ "id": 1, "name": "할머니" }, ...] }` | `hello`를 받으면 편지보다 먼저 보낸다. 우체통 화면 "누가 보내세요?"가 어르신 이름을 쓴다. 우체통 화면은 로그인이 없어서 REST 대신 이걸로 받는다 |
+| `device_info` | 서버 → 우체통 | `{ "name": "할머니 우체통", "residents": [{ "id": 1, "name": "할머니" }, ...], "unread_letters": [{ "id", "type", "sender_name", "content", "created_at" }, ...] }` (`unread_letters`: 인쇄됐지만 안 읽은 편지 최근 10개, 오래된 순. 에이전트를 다시 켜도 답장 버튼이 동작하게 한다) | `hello`를 받으면 편지보다 먼저 보낸다. 우체통 화면 "누가 보내세요?"가 어르신 이름을 쓴다. 우체통 화면은 로그인이 없어서 REST 대신 이걸로 받는다 |
 | `heartbeat` | 우체통 → 서버 | `{}` | 30초마다. 서버는 `last_seen`을 갱신한다 |
 | `new_letter` | 서버 → 우체통 | `{ "id", "type", "sender_name", "recipient_title", "sender_title", "content", "created_at", "sender_voice_url"? }` (`sender_voice_url`은 보낸 사람 이름 안내음이 있을 때만) | 인쇄할 편지. 호칭이 있으면 위에 "할아버지께", 끝에 "손자 도윤 드림"으로 찍는다 |
 | `printed` | 우체통 → 서버 | `{ "letter_id": 12 }` | 인쇄가 끝남. 서버는 `printed_at`을 기록한다 |
