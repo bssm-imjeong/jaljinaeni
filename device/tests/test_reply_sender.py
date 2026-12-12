@@ -51,6 +51,8 @@ def _controller(reply_choose_seconds=10.0):
         pressed.append(label)
 
     controller.on_pressed = on_pressed
+    # 답장 버튼은 답장할 편지가 있어야 보낸다 (SPEC F4)
+    controller._remember_unread({"id": 1, "type": "text", "sender_name": "도윤", "content": "안녕", "created_at": "2026-11-24T08:00:00Z"})
     return controller, sender, clock, pressed
 
 

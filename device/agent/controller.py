@@ -61,6 +61,7 @@ PRESS_SENT = "sent"  # 서버로 보냈다
 PRESS_QUEUED = "queued"  # 연결이 없어서 모아 뒀다. 다시 붙으면 보낸다
 PRESS_IGNORED = "ignored"  # 3초 안에 또 눌러서 무시했다
 PRESS_CHOOSING = "choosing"  # 어르신이 여럿이라 화면에서 누가 보내는지 고르는 중이다
+PRESS_NO_LETTER = "no_letter"  # 안 읽은 편지가 없어서 답장을 보내지 않았다 (docs/SPEC.md F4)
 
 # "누가 보내세요?"를 기다리는 시간(초). 지나면 고르지 않은 채로 보낸다 (docs/SPEC.md)
 REPLY_CHOOSE_SECONDS = 10
@@ -115,6 +116,9 @@ class MailboxController:
         self._last_press_at: dict[str, float] = {}
         # 인쇄했지만 아직 안 읽은 편지 (화면 표시용). 에이전트를 다시 켜면 비어 있다.
         self._unread_letters: list[dict[str, Any]] = []
+        # 아직 답장하지 않은 편지가 있는지. 인쇄하면 켜고 답장을 보내면 끈다. 읽음(종이 꺼냄)으로는 끄지 않는다.
+        # 꺼져 있으면 답장 버튼은 보내지 않는다 (PRESS_NO_LETTER).
+        self._has_letter_to_reply = False
         # 마지막으로 보낸 버튼 답장 {"reply", "pressed_at"} (화면의 "지난 답장")
         self._last_quick_reply: dict[str, str] | None = None
         # 마지막 인쇄 시도가 실패했는지 (화면의 "종이가 다 떨어졌어요")
@@ -142,6 +146,7 @@ class MailboxController:
             return
         if event == "device_info":
             self._set_residents(data.get("residents"))
+            self._restore_unread(data.get("unread_letters"))
             return
         logger.warning("unknown server event %s", event)
 
@@ -158,6 +163,16 @@ class MailboxController:
             and isinstance(resident.get("name"), str)
         ]
         logger.info("device_info: %d residents", len(self._residents))
+
+    def _restore_unread(self, letters: Any) -> None:
+        """에이전트를 다시 켜면 "편지 있음"이 비어 있다. 서버가 아는 인쇄됐지만 안 읽은 편지로 채운다."""
+        if not isinstance(letters, list) or self._unread_letters:
+            return
+        for letter in letters:
+            if isinstance(letter, dict) and isinstance(letter.get("id"), int):
+                self._remember_unread(letter)
+        if self._unread_letters:
+            logger.info("restored %d unread letters from server", len(self._unread_letters))
 
     @property
     def residents(self) -> list[dict[str, Any]]:
@@ -274,6 +289,7 @@ class MailboxController:
         return bool(self._unread_letters)
 
     def _remember_unread(self, data: dict[str, Any]) -> None:
+        self._has_letter_to_reply = True
         self._unread_letters.append(
             {
                 "id": data["id"],
@@ -324,15 +340,27 @@ class MailboxController:
         return len(letters)
 
     async def press_quick_reply(self, reply: str) -> str:
-        """답장 버튼 (아케이드·화면). PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED / PRESS_CHOOSING 을 돌려준다.
+        """답장 버튼 (아케이드·화면). PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED / PRESS_CHOOSING / PRESS_NO_LETTER 를 돌려준다.
+
+        답장할 편지(인쇄된 뒤 아직 답장 안 한 편지)가 없으면 보내지 않고 PRESS_NO_LETTER
+        ("아직 온 편지가 없어요" 안내음). 쿨다운과 지난 답장은 그대로다.
 
         어르신이 2명 이상이면 PRESS_CHOOSING을 돌려주고, 화면에서 고르거나 10초가 지나면 보낸다.
         어르신이 1명이면 묻지 않고 그 사람으로 보낸다.
         """
         if reply not in QUICK_REPLIES:
             raise ValueError(f"unknown quick reply: {reply!r}")
+        # 방금 답장한 뒤 튄 누름이면 "편지 없음" 안내음이 답장 안내음을 끊지 않게 먼저 무시한다
+        if self._in_cooldown("quick_reply"):
+            logger.info("button quick_reply ignored (pressed again within %.0fs)", self._button_cooldown)
+            return PRESS_IGNORED
+        if not self._has_letter_to_reply and self._pending_reply is None:
+            logger.info("button quick_reply ignored (no letter to reply to)")
+            await self._notify_pressed(PRESS_NO_LETTER)
+            return PRESS_NO_LETTER
         if not self._accept_press("quick_reply"):
             return PRESS_IGNORED
+        self._has_letter_to_reply = False
         # 앞 답장을 아직 고르는 중이었으면 그 답장은 고르지 않은 채로 먼저 보낸다. 눌린 답장이 사라지면 안 된다.
         await self._send_pending_reply(resident_id=None)
         self._last_quick_reply = {"reply": reply, "pressed_at": _utc_now_iso()}
@@ -403,6 +431,10 @@ class MailboxController:
         if not self._accept_press("read"):
             return PRESS_IGNORED
         return await self._send_press("read", {"source": source}, label="read")
+
+    def _in_cooldown(self, event: str) -> bool:
+        last = self._last_press_at.get(event)
+        return last is not None and self._clock() - last < self._button_cooldown
 
     def _accept_press(self, event: str) -> bool:
         """같은 종류(event)를 3초 안에 또 누르면 False"""

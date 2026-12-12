@@ -5,7 +5,8 @@
 
 - GET  /             살아 있는지 (kiosk.sh가 뜰 때까지 기다린다)
 - GET  /status       연결 상태, 프린터 상태, 안 읽은 편지
-- POST /quick-reply  {"reply": "thanks" | "love" | "miss"}. 어르신이 여럿이면 result가 choosing이다
+- POST /quick-reply  {"reply": "thanks" | "love" | "miss"}. 어르신이 여럿이면 result가 choosing이다.
+  안 읽은 편지가 없으면 보내지 않고 result가 no_letter다
 - POST /quick-reply/sender {"resident_id": 3 | null} "누가 보내세요?"에서 고른 어르신으로 답장을 보낸다.
   고르는 중인 답장이 없으면(10초가 지나 이미 보냄) 409, 이 우체통 어르신이 아니면 400
 - POST /read         "다 읽었어요"
@@ -33,7 +34,7 @@ from agent.controller import MailboxController, _utc_now_iso
 from agent.join_qr import make_join_qr_png
 from agent.sound import SoundPlayer
 
-PressResult = Literal["sent", "queued", "ignored", "choosing"]
+PressResult = Literal["sent", "queued", "ignored", "choosing", "no_letter"]
 
 
 class QuickReplyRequest(BaseModel):

@@ -50,6 +50,13 @@ export function MailboxPage() {
 
   const [sentReply, setSentReply] = useState<SentReply | null>(null);
   const [pressFailed, setPressFailed] = useState(false);
+  // 답장할 편지가 없을 때 답장을 누르면 "아직 온 편지가 없어요"를 잠깐 보여준다
+  const [noLetterNotice, setNoLetterNotice] = useState(false);
+  useEffect(() => {
+    if (!noLetterNotice) return;
+    const timer = window.setTimeout(() => setNoLetterNotice(false), NO_LETTER_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [noLetterNotice]);
   // 상태를 2초마다 다시 받아 화면이 다시 그려져도 C 화면의 10초 타이머가 처음부터 다시 시작되지 않게 고정한다.
   const closeSentReply = useCallback(() => setSentReply(null), []);
 
@@ -169,6 +176,10 @@ export function MailboxPage() {
         onReply={(reply) =>
           press({ kind: 'quick-reply', reply }, (result) => {
             // choosing이면 다음 상태에서 E 화면(누가 보내세요?)이 뜬다.
+            if (result === 'no_letter') {
+              setNoLetterNotice(true);
+              return;
+            }
             if (result !== 'choosing') setSentReply(makeSentReply(reply, result === 'queued', null));
           })
         }
@@ -188,6 +199,11 @@ export function MailboxPage() {
       {/* A(평소)는 가운데 큰 시계가 있어서 위쪽 시계를 숨긴다 */}
       <TopBar connected={status.connected} showClock={sentReply !== null || pendingReply !== null || !isIdle(status)} />
       {screen}
+      {noLetterNotice && (
+        <p role="status" className="mt-4 rounded-card bg-paper px-5 py-3 text-center text-3xl font-bold text-cocoa">
+          아직 온 편지가 없어요
+        </p>
+      )}
       {pressFailed && (
         <p role="alert" className="mt-4 rounded-card bg-paper px-5 py-3 text-center text-2xl font-bold text-postbox-red">
           다시 한 번 눌러 주세요
@@ -196,6 +212,8 @@ export function MailboxPage() {
     </div>
   );
 }
+
+const NO_LETTER_NOTICE_MS = 3_000;
 
 function isIdle(status: LocalStatus): boolean {
   return !status.print_failed && status.unread_letters.length === 0;
