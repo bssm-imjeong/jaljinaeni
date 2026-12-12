@@ -2,7 +2,7 @@ import pytest
 
 from agent import hardware
 from agent.controller import MailboxController
-from agent.hardware import MailboxHardware, PaperRemovalWatcher
+from agent.hardware import MailboxHardware, PaperRemovalWatcher, sound_name_for_sender
 from agent.printer import PrintResult
 
 
@@ -84,8 +84,12 @@ class Recorder:
 
 
 class FakeSounds:
-    def __init__(self, log):
+    def __init__(self, log, files=()):
         self.log = log
+        self.files = set(files)
+
+    def find(self, name):
+        return name if name in self.files else None
 
     def play(self, name):
         self.log.append(("sound", name))
@@ -282,3 +286,20 @@ async def test_arcade_reply_right_after_paper_taken_out_is_sent(mailbox):
 
     assert ("quick_reply", {"reply": "thanks"}) in sender.sent
     assert ("beep", 1) in log
+
+
+def test_sound_name_for_sender():
+    assert sound_name_for_sender("도윤") == "letter_from_도윤"
+    assert sound_name_for_sender("BSSM 1") == "letter_from_BSSM1"
+    assert sound_name_for_sender("../x") == "letter_from_x"
+    assert sound_name_for_sender("") == ""
+    assert sound_name_for_sender(None) == ""
+
+
+async def test_letter_from_sender_sound_when_file_exists(mailbox):
+    controller, device, sender, log, now = mailbox
+    device._sounds = FakeSounds(log, files={"letter_from_도윤"})
+
+    await _print(controller, _letter())
+
+    assert log == [("flag", "up"), ("led", "on"), ("beep", 2), ("sound", "letter_from_도윤")]

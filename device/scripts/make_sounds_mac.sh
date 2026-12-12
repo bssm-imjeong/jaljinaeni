@@ -23,3 +23,9 @@ make reply_thanks   "고마워. 답장을 보냈어요."
 make reply_love     "사랑해. 답장을 보냈어요."
 make reply_miss     "보고 싶어. 답장을 보냈어요."
 make read_done      "다 읽었다고 알렸어요."
+
+# 보낸 사람 이름 안내음: letter_from_<이름> (에이전트가 편지의 sender_name으로 찾고, 없으면 letter_arrived)
+#   NAMES="BSSM1 BSSM2" bash device/scripts/make_sounds_mac.sh
+for name in ${NAMES:-}; do
+  make "letter_from_$name" "${name}님에게서 편지가 왔어요. 우체통을 확인해 주세요."
+done
