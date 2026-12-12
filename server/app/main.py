@@ -15,6 +15,7 @@ from app.devices.websocket import router as device_websocket_router
 from app.letters.router import router as letters_router
 from app.relationships.router import router as relationships_router
 from app.users.router import router as users_router
+from app.voices.router import router as voices_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -51,6 +52,7 @@ app.include_router(devices_router)
 app.include_router(relationships_router)
 app.include_router(users_router)
 app.include_router(admin_router)
+app.include_router(voices_router)
 
 
 @app.get("/")

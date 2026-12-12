@@ -103,6 +103,8 @@ class MailboxController:
         self._waiting_ids: set[int] = set()
         self._printed_ids: OrderedDict[int, None] = OrderedDict()
         self.on_letter_printed: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+        # 편지를 받아 인쇄 대기열에 넣을 때 (인쇄 전). 보낸 사람 안내음 미리 받기에 쓴다
+        self.on_letter_received: Callable[[dict[str, Any]], None] | None = None
         # 버튼(아케이드·화면)이 눌려서 보냈거나 모아 뒀을 때. 인자는 "quick_reply:love" / "read"
         self.on_pressed: Callable[[str], Awaitable[None]] | None = None
         # 인쇄한 편지 이미지 PNG (화면 미리보기용). 최근 것만 둔다
@@ -177,6 +179,8 @@ class MailboxController:
         self._waiting_ids.add(letter_id)
         # 편지 본문은 로그에 남기지 않는다.
         logger.info("queued letter %s (type=%s)", letter_id, data.get("type"))
+        if self.on_letter_received is not None:
+            self.on_letter_received(data)
         await self._queue.put(data)
 
     async def run_print_worker(self) -> None:

@@ -82,6 +82,23 @@ Response `200`: `GET /api/auth/me`와 같은 모양
 | 401 | 로그인 안 함 |
 | 422 | 닉네임이 비었거나 너무 김 |
 
+이름이 바뀌면 서버가 백그라운드로 보낸 사람 이름 안내음을 새로 만든다 (아래 "보낸 사람 이름 안내음"). 처음 가입(`POST /api/auth/google`)할 때도 같다.
+
+### GET /api/voices/{token} (우체통용)
+
+보낸 사람 이름 안내음 wav (`audio/wav`). 로그인 대신 `new_letter.sender_voice_url`의 서명 링크로 확인한다 (`SESSION_SECRET`으로 서명, `VOICE_LINK_MAX_AGE_DAYS`일 유효).
+
+| 코드 | 경우 |
+|---|---|
+| 404 | 링크가 틀렸거나 기간이 지났거나 파일이 없음 |
+
+### 보낸 사람 이름 안내음
+
+- 가입하거나 닉네임을 바꾸면 서버가 TTS 서버(`TTS_API_URL`)에 "<이름>님에게서 편지가 왔어요. 우체통을 확인해 주세요."를 요청하고, 끝나면 `VOICES_DIR/<user_id>.wav`로 저장한다. 상태는 `users.voice_state`.
+- `new_letter`를 보낼 때 보낸 사용자의 `voice_state`가 `done`이고 `voice_name`이 편지의 `sender_name`과 같으면 `sender_voice_url`을 넣는다.
+- 우체통은 인쇄 전에 그 링크로 받아 `assets/sounds/cache/letter_from_<이름>.wav`에 둔다 (하루 지나면 다시 받음). 인쇄 뒤 이 파일이 있으면 틀고, 없으면 `letter_arrived`를 튼다.
+- `TTS_API_KEY`가 비면 기능을 끈다. 실패(429 등)는 `failed`로 두고 로그만 남긴다. 다시 만들려면 이름을 바꾼다.
+
 ## 관계 (편지 주고받는 사람과 호칭)
 
 내 우체통의 짝, 곧 상대 우체통 쪽 사람을 어떻게 부르는지 정한다. 호칭은 양쪽 다 내가 정한다.
@@ -331,7 +348,7 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 | `hello` | 우체통 → 서버 | `{ "version": "0.1.0", "printer_ok": true }` | 연결 직후 한 번. 서버는 `device_info`를 보내고 안 인쇄된 편지를 다시 보낸다 |
 | `device_info` | 서버 → 우체통 | `{ "name": "할머니 우체통", "residents": [{ "id": 1, "name": "할머니" }, ...] }` | `hello`를 받으면 편지보다 먼저 보낸다. 우체통 화면 "누가 보내세요?"가 어르신 이름을 쓴다. 우체통 화면은 로그인이 없어서 REST 대신 이걸로 받는다 |
 | `heartbeat` | 우체통 → 서버 | `{}` | 30초마다. 서버는 `last_seen`을 갱신한다 |
-| `new_letter` | 서버 → 우체통 | `{ "id", "type", "sender_name", "recipient_title", "sender_title", "content", "created_at" }` | 인쇄할 편지. 호칭이 있으면 위에 "할아버지께", 끝에 "손자 도윤 드림"으로 찍는다 |
+| `new_letter` | 서버 → 우체통 | `{ "id", "type", "sender_name", "recipient_title", "sender_title", "content", "created_at", "sender_voice_url"? }` (`sender_voice_url`은 보낸 사람 이름 안내음이 있을 때만) | 인쇄할 편지. 호칭이 있으면 위에 "할아버지께", 끝에 "손자 도윤 드림"으로 찍는다 |
 | `printed` | 우체통 → 서버 | `{ "letter_id": 12 }` | 인쇄가 끝남. 서버는 `printed_at`을 기록한다 |
 | `read` | 우체통 → 서버 | `{ "source": "sensor" }` | 종이를 꺼냄. `source`는 `sensor` 또는 `button` |
 | `quick_reply` | 우체통 → 서버 | `{ "reply": "love", "resident_id": 2 }` | 버튼 답장. `thanks` / `love` / `miss`. `resident_id`(선택)는 "누가 보내세요?"에서 고른 어르신 |
@@ -428,3 +445,4 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 ### 환경 변수 (server/.env)
 
 `ADMIN_EMAILS`(쉼표로 구분). `GOOGLE_CLIENT_ID`, `SESSION_SECRET`, `SESSION_COOKIE_SECURE`, `SESSION_MAX_AGE_DAYS`는 구현했다 (`server/.env.example`). 의존성 `google-auth==2.60.0`, `requests==2.33.1`, `itsdangerous==2.2.0`을 추가했다.
+보낸 사람 이름 안내음: `TTS_API_URL`, `TTS_API_KEY`, `TTS_VOICE`(비우면 TTS 서버 기본 목소리). 선택: `TTS_POLL_SECONDS`(5), `TTS_TIMEOUT_SECONDS`(600), `VOICES_DIR`(data/voices, compose `voices` 볼륨), `VOICE_LINK_MAX_AGE_DAYS`(30).

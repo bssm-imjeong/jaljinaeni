@@ -18,13 +18,14 @@ from sqlalchemy.orm import Session
 from app.core.database import utc_now
 from app.devices.connection_manager import connection_manager
 from app.letters.model import Letter
+from app.voices.service import sender_voice_url
 
 logger = logging.getLogger(__name__)
 
 
 def to_new_letter_data(letter: Letter) -> dict[str, Any]:
-    """new_letter 이벤트 data (docs/API.md)"""
-    return {
+    """new_letter 이벤트 data (docs/API.md). 보낸 사람 이름 안내음이 있으면 sender_voice_url을 넣는다."""
+    data: dict[str, Any] = {
         "id": letter.id,
         "type": letter.type,
         "sender_name": letter.sender_name,
@@ -33,6 +34,10 @@ def to_new_letter_data(letter: Letter) -> dict[str, Any]:
         "content": letter.content,
         "created_at": letter.created_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
+    voice_url = sender_voice_url(letter.from_user, letter.sender_name)
+    if voice_url:
+        data["sender_voice_url"] = voice_url
+    return data
 
 
 async def deliver_letter(letter: Letter) -> bool:

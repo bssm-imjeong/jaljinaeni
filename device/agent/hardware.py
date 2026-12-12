@@ -16,7 +16,7 @@
 - 부품 하나가 안 잡혀도(배선 전 등) 나머지는 그대로 쓴다.
 
 동작
-- 편지 인쇄 완료 → 깃발 올림 → LED 켬 → 부저 두 번 → 안내음 letter_arrived → 종이 센서 지켜보기 시작
+- 편지 인쇄 완료 → 깃발 올림 → LED 켬 → 부저 두 번 → 안내음 letter_from_<보낸 사람>(없으면 letter_arrived) → 종이 센서 지켜보기 시작
 - 버튼 누름 → 서버로 답장(controller) → 부저 한 번 → 안 읽은 편지가 없으면 깃발 내림, LED 끔 → 안내음 reply_<코드>
 - 종이를 꺼냄(센서) → 서버로 read(source: sensor) → 깃발 내림, LED 끔 → 안내음 read_done
 - 안내음 파일: device/assets/sounds/<이름>.mp3 (mpg123) 또는 .wav (aplay). 없으면 조용히 넘어간다.
@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -36,10 +37,15 @@ from pathlib import Path
 from typing import Any
 
 from agent.controller import PRESS_IGNORED, MailboxController
+from agent.sender_voice import SenderVoiceCache
 
 logger = logging.getLogger(__name__)
 
 SOUNDS_DIR = Path(__file__).resolve().parent.parent / "assets" / "sounds"
+# 서버에서 받은 보낸 사람 이름 안내음 (agent/sender_voice.py)
+SOUNDS_CACHE_DIR = SOUNDS_DIR / "cache"
+# 인쇄가 끝났는데 이름 안내음을 아직 받는 중이면 이만큼만 기다린다(초)
+SENDER_VOICE_WAIT_SECONDS = 3.0
 
 BUTTON_PINS = {"thanks": 5, "love": 6, "miss": 13}
 LED_PIN = 23
@@ -50,8 +56,20 @@ PAPER_SENSOR_PIN = 17
 BUTTON_BOUNCE_SECONDS = 0.1
 
 SOUND_LETTER_ARRIVED = "letter_arrived"
+# 보낸 사람 이름을 읽어 주는 안내음: letter_from_<이름>.mp3 ("<이름>님에게서 편지가 왔어요"). 없으면 letter_arrived
+SOUND_LETTER_FROM_PREFIX = "letter_from_"
 SOUND_REPLY = {"thanks": "reply_thanks", "love": "reply_love", "miss": "reply_miss"}
 SOUND_READ = "read_done"
+
+
+
+def sound_name_for_sender(sender_name: Any) -> str:
+    """보낸 사람 이름 → 안내음 파일 이름. 글자·숫자만 남긴다 (경로 문자 차단). 비면 ""."""
+    if not isinstance(sender_name, str):
+        return ""
+    cleaned = re.sub(r"[^\w]", "", sender_name)
+    return f"{SOUND_LETTER_FROM_PREFIX}{cleaned}" if cleaned else ""
+
 
 # 서보는 움직인 뒤 신호를 끊어야 떨지 않는다 (lgpio는 소프트웨어 PWM). 움직일 시간을 기다린 뒤 끊는다
 FLAG_MOVE_SECONDS = 0.6
@@ -78,10 +96,14 @@ class PromptPlayer:
         self._proc: subprocess.Popen[bytes] | None = None
 
     def find(self, name: str) -> Path | None:
-        for ext in (".mp3", ".wav"):
-            path = self.folder / f"{name}{ext}"
-            if path.exists():
-                return path
+        # 직접 넣은 파일(folder)이 서버에서 받은 파일(cache)보다 먼저다
+        if not name:
+            return None
+        for folder in (self.folder, self.folder / "cache"):
+            for ext in (".mp3", ".wav"):
+                path = folder / f"{name}{ext}"
+                if path.exists():
+                    return path
         return None
 
     def command(self, path: Path) -> list[str]:
@@ -200,8 +222,10 @@ class MailboxHardware:
         flag_down_angle: int = 0,
         paper_sensor_active_low: bool = True,
         clock: Callable[[], float] = time.monotonic,
+        voice_cache: SenderVoiceCache | None = None,
     ) -> None:
         self._controller = controller
+        self._voice_cache = voice_cache
         self._use_gpio = use_gpio
         self._sounds = sounds or PromptPlayer()
         self._flag_up_angle = flag_up_angle
@@ -221,6 +245,8 @@ class MailboxHardware:
     def attach(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._controller.on_letter_printed = self._on_letter_printed
+        if self._voice_cache is not None:
+            self._controller.on_letter_received = self._on_letter_received
         self._controller.on_pressed = self._on_pressed
         if self._use_gpio:
             self._setup_gpio()
@@ -319,10 +345,24 @@ class MailboxHardware:
         if self._buzzer is not None:
             # 부저 소리가 끝난 뒤 음성을 낸다. 부저가 없으면 바로 낸다
             await asyncio.sleep(BUZZER_TO_VOICE_DELAY)
-        self._sounds.play(SOUND_LETTER_ARRIVED)
+        if self._voice_cache is not None:
+            await self._voice_cache.wait(sound_name_for_sender(data.get("sender_name")), SENDER_VOICE_WAIT_SECONDS)
+        self._sounds.play(self._letter_sound(data))
         # 시연 편지(종이 없이 화면에만 나옴)는 센서로 볼 종이가 없다
         if self._paper_sensor is not None and not data.get("demo"):
             self.paper_watcher.arm(self._clock())
+
+    def _on_letter_received(self, data: dict[str, Any]) -> None:
+        """인쇄 전에 보낸 사람 이름 안내음을 받기 시작한다."""
+        if self._voice_cache is not None:
+            self._voice_cache.prefetch(sound_name_for_sender(data.get("sender_name")), data)
+
+    def _letter_sound(self, data: dict[str, Any]) -> str:
+        """보낸 사람 이름 안내음이 있으면 그것, 없으면 기본 도착 안내음."""
+        name = sound_name_for_sender(data.get("sender_name"))
+        if name and self._sounds.find(name) is not None:
+            return name
+        return SOUND_LETTER_ARRIVED
 
     async def _on_pressed(self, label: str) -> None:
         if label.startswith("quick_reply:"):
