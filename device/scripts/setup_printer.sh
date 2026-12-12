@@ -3,12 +3,15 @@
 #   bash device/scripts/setup_printer.sh              프린터가 없으면 설치만, USB 프린터가 1대면 등록까지
 #   bash device/scripts/setup_printer.sh <장치주소>   여러 대거나 네트워크 프린터일 때
 #   bash device/scripts/setup_printer.sh --off        프린터 없이 시연 (PRINTER_MODE=file)
+#   bash device/scripts/setup_printer.sh --mac <맥주소> <맥 큐 이름>
+#                                                     맥이 공유한 프린터 (예: --mac imjemin-MacBook-Air.local YXQ_HM_24_28)
+#                                                     파이엔 드라이버가 없으니 raw로 PDF만 넘기고 변환은 맥 드라이버가 한다
 # 환경변수: QUEUE=프린터 이름(기본 lab), DRIVER=lpinfo -m 의 드라이버(비우면 자동), ENV_FILE=에이전트 설정 파일
 set -euo pipefail
 
 DEVICE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="${ENV_FILE:-$DEVICE_DIR/.env}"
-QUEUE="${QUEUE:-lab}"
+QUEUE="${QUEUE:-}"
 DRIVER="${DRIVER:-}"
 URI="${1:-}"
 
@@ -16,6 +19,19 @@ if [ "$(id -u)" = "0" ]; then
   echo "root 말고 에이전트 사용자로 실행하세요 (sudo 없이)" >&2
   exit 1
 fi
+
+MAC_HOST=""
+if [ "$URI" = "--mac" ]; then
+  if [ $# -lt 3 ]; then
+    echo "사용: bash $0 --mac <맥주소> <맥 큐 이름>   (맥에서 lpstat -p 로 큐 이름 확인)" >&2
+    exit 1
+  fi
+  MAC_HOST="$2"
+  QUEUE="${QUEUE:-mac_a4}"
+  DRIVER="raw"
+  URI="ipp://$2:631/printers/$3"
+fi
+QUEUE="${QUEUE:-lab}"
 
 set_env() {  # set_env 이름 값: 설정 파일에서 그 줄만 바꾼다
   local rest
@@ -30,6 +46,7 @@ apply_mode() {  # apply_mode 인쇄방식 프린터이름
   fi
   set_env PRINTER_MODE "$1"
   set_env PRINTER_CUPS_NAME "$2"
+  set_env PRINTER_CUPS_HOST "${3:-}"
   if systemctl cat jaljinaeni >/dev/null 2>&1; then
     sudo systemctl restart jaljinaeni
     echo "완료: PRINTER_MODE=$1, 에이전트를 재시작했어요."
@@ -39,7 +56,7 @@ apply_mode() {  # apply_mode 인쇄방식 프린터이름
 }
 
 if [ "$URI" = "--off" ]; then
-  apply_mode file ""
+  apply_mode file "" ""
   exit 0
 fi
 
@@ -54,6 +71,19 @@ for package in ipp-usb printer-driver-hpcups printer-driver-gutenprint printer-d
 done
 sudo usermod -aG lpadmin "$(id -un)"
 sudo systemctl enable --now cups
+if [ -n "$MAC_HOST" ]; then
+  # 맥의 .local 이름을 찾으려면 mDNS가 필요하다
+  dpkg -s libnss-mdns >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y avahi-daemon libnss-mdns; }
+  sudo systemctl enable --now avahi-daemon || true
+  if ! getent hosts "$MAC_HOST" >/dev/null; then
+    echo "맥 주소 $MAC_HOST 를 못 찾았어요. 맥 IP로 다시 실행해 보세요 (맥에서 ipconfig getifaddr en0)." >&2
+    exit 1
+  fi
+  if ! timeout 3 bash -c "</dev/tcp/$MAC_HOST/631" 2>/dev/null; then
+    echo "맥 $MAC_HOST:631 에 연결이 안 돼요. 맥 시스템 설정 > 일반 > 공유 > 프린터 공유를 켜세요." >&2
+    exit 1
+  fi
+fi
 
 echo "[2/3] 프린터 찾기"
 if [ -z "$URI" ]; then
@@ -92,10 +122,12 @@ if [ -z "$DRIVER" ] || ! sudo lpadmin -p "$QUEUE" -E -v "$URI" -m "$DRIVER"; the
   exit 1
 fi
 sudo lpadmin -p "$QUEUE" -o media-default=A4 -o printer-is-shared=false
+# 맥이 잠깐 꺼져도 큐가 멈추지 않고 다시 시도한다
+if [ -n "$MAC_HOST" ]; then sudo lpadmin -p "$QUEUE" -o printer-error-policy=retry-job; fi
 sudo lpadmin -d "$QUEUE"
 echo "드라이버: $DRIVER"
 lpstat -p "$QUEUE"
 
-apply_mode cups "$QUEUE"
+apply_mode cups "$QUEUE" "$MAC_HOST"
 echo "시험 인쇄:"
 echo "  curl -X POST localhost:8765/demo/letter -H 'Content-Type: application/json' -d '{\"sender_name\":\"BSSM\",\"content\":\"잘 지내니?\"}'"

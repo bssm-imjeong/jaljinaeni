@@ -16,7 +16,7 @@ from agent.controller import MailboxController
 from agent.local_api import create_local_api
 from agent.hardware import SOUNDS_CACHE_DIR, MailboxHardware
 from agent.sender_voice import SenderVoiceCache, http_base_from_ws
-from agent.printer import CupsPrinter, EscposPrinter, FilePrinter, Printer
+from agent.printer import CupsPrinter, EscposPrinter, FilePrinter, Printer, parse_cups_options
 from agent.sound import SoundPlayer, run_sound_command
 from agent.ws_client import ServerConnection
 
@@ -29,7 +29,12 @@ def create_printer(config: Config) -> Printer:
     if config.printer_mode == "escpos":
         return EscposPrinter(config.printer_vendor_id, config.printer_product_id, config.printer_device_file)
     if config.printer_mode == "cups":
-        return CupsPrinter(config.printer_cups_name, keep_dir=DEVICE_DIR / "out")
+        return CupsPrinter(
+            config.printer_cups_name,
+            keep_dir=DEVICE_DIR / "out",
+            host=config.printer_cups_host,
+            options=parse_cups_options(config.printer_cups_options),
+        )
     return FilePrinter(DEVICE_DIR / "out")
 
 
