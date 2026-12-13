@@ -48,6 +48,31 @@ class Settings(BaseSettings):
     # 우체통이 안내음을 받는 서명 링크의 유효 기간(일)
     VOICE_LINK_MAX_AGE_DAYS: int = 30
 
+    # 공공장소 우체통 (docs/SPEC.md F11). 쉼표로 구분한 우체통 ID. 여기 있는 우체통은 본인 확인 뒤에 인쇄한다.
+    PICKUP_DEVICES: str = ""
+    # 받기 QR(1회용 코드) 유효 시간(초)
+    PICKUP_CODE_SECONDS: int = 120
+    # 받기 QR에 넣는 웹 주소 (끝에 / 없이)
+    PUBLIC_WEB_URL: str = "https://jal.imjemin.co.kr"
+
+    # 장치 토큰 (docs/SPEC.md F8). "mailbox-a:<sha256 hex>,mailbox-b:<sha256 hex>"
+    # 비워 두면 검사하지 않는다 (개발용). 토큰 원문은 서버에 두지 않는다.
+    DEVICE_TOKEN_HASHES: str = ""
+
+    @property
+    def pickup_device_ids(self) -> set[str]:
+        return {device_id.strip() for device_id in self.PICKUP_DEVICES.split(",") if device_id.strip()}
+
+    @property
+    def device_token_hash_map(self) -> dict[str, str]:
+        """{우체통 ID: 토큰 sha256 hex(소문자)}. 형식이 틀린 항목은 건너뛴다."""
+        hashes: dict[str, str] = {}
+        for item in self.DEVICE_TOKEN_HASHES.split(","):
+            device_id, separator, token_hash = item.strip().partition(":")
+            if separator and device_id.strip() and token_hash.strip():
+                hashes[device_id.strip()] = token_hash.strip().lower()
+        return hashes
+
     @property
     def tts_enabled(self) -> bool:
         return bool(self.TTS_API_URL and self.TTS_API_KEY)
