@@ -20,6 +20,7 @@ from app.admin.schemas import (
 )
 from app.core.database import get_db
 from app.devices import printer_health
+from app.print_host import service as print_host_service
 from app.devices.connection_manager import connection_manager, printer_status, sound_status
 
 logger = logging.getLogger(__name__)
@@ -166,3 +167,16 @@ def list_printer_problems() -> PrinterProblemListResponse:
             for problem in printer_health.list_problems()
         ]
     )
+
+
+@router.get(
+    "/print-host",
+    summary="맥이 마지막으로 알려 준 프린터 주소 (관리자)",
+    dependencies=[Depends(require_admin_token)],
+)
+def get_print_host() -> dict[str, object]:
+    """`{"host", "queue", "reported_at"}` 또는 아직 없으면 `{"host": null}`"""
+    reported = print_host_service.current()
+    if reported is None:
+        return {"host": None, "queue": None, "reported_at": None}
+    return {"host": reported.host, "queue": reported.queue, "reported_at": reported.reported_at}

@@ -1,3 +1,4 @@
+import hashlib
 import os
 import tempfile
 from pathlib import Path
@@ -12,6 +13,8 @@ os.environ["ADMIN_TOKEN"] = "test-admin-token"
 # 관리자 화면에서 바꾼 토큰은 테스트마다 지우는 임시 파일에 둔다.
 os.environ["ADMIN_TOKEN_FILE"] = str(Path(_db_dir) / "admin_token.json")
 os.environ["SESSION_SECRET"] = "test-session-secret"
+# 맥 주소 알리기 토큰 "test-print-host-token"의 sha256
+os.environ["PRINT_HOST_TOKEN_HASH"] = hashlib.sha256(b"test-print-host-token").hexdigest()
 os.environ["GOOGLE_CLIENT_ID"] = "test-client-id"
 # TestClient는 http://testserver라서 Secure 쿠키를 보내지 않는다.
 os.environ["SESSION_COOKIE_SECURE"] = "false"

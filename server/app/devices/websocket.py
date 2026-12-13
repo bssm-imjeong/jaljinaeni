@@ -22,6 +22,7 @@ from app.devices.connection_manager import connection_manager, printer_status, s
 from app.letters import delivery
 from app.letters import service as letter_service
 from app.pickup import service as pickup_service
+from app.print_host import service as print_host_service
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +141,8 @@ async def handle_printer_status(device_id: str, data: dict[str, Any]) -> None:
     """프린터 설정 결과. 관리자 프린터 설정 화면이 GET으로 읽어 간다."""
     printer_status[device_id] = data
     printer_health.update(device_id, data)
+    # 맥이 알려 준 주소와 다르면 맞춘다 (늦게 연결된 우체통, 옛 주소를 쓰는 우체통)
+    await print_host_service.sync_device(device_id)
     logger.info(
         "device %s printer_status (mode=%s, ok=%s, reachable=%s)",
         device_id,

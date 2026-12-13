@@ -399,6 +399,19 @@ Response `200`: `{ "sent": true }`
 | 409 | 우체통이 연결돼 있지 않음 |
 | 422 | `layout`이 `receipt`·`a4`가 아님 |
 
+### PUT /api/print-host (맥 스크립트)
+
+맥(공유 프린터)이 자기 주소를 알린다. 맥의 `device/scripts/mac_print_host.sh`가 1분마다·네트워크가 바뀔 때 부르고, 주소가 바뀌었거나 5분이 지났을 때만 보낸다.
+
+- 헤더 `Authorization: Bearer {맥 토큰}`. 서버 `.env`의 `PRINT_HOST_TOKEN_HASH`(토큰 sha256 hex)와 비교한다. 비어 있으면 `503`, 틀리면 `401`
+- Request: `{ "host": "10.150.0.181", "queue": "YXQ_HM_24_28_2" }` (형식은 `printer_command`와 같다, 아니면 `422`)
+- Response `200`: `{ "updated_devices": ["mailbox-a"] }`
+- 서버는 `PRINT_HOST_DEVICES`(기본 `mailbox-a,mailbox-b`) 중 연결돼 있고 다른 주소를 쓰는(또는 설정이 실패한) 우체통에 `printer_command {mode: cups, host, queue}`를 보낸다. 늦게 연결된 우체통은 `printer_status`를 받을 때 맞춘다. 같은 주소는 우체통마다 5분에 한 번까지만 다시 보낸다. 주소는 서버 메모리에만 둔다.
+
+### GET /api/admin/print-host (관리자)
+
+맥이 마지막으로 알린 주소. `{ "host", "queue", "reported_at" }`, 아직 없으면 모두 `null`.
+
 ### GET /api/admin/printer-problems (관리자)
 
 지금 안 되는 우체통 프린터. `X-Admin-Token` 필요(401). `/admin` 맨 위 경고에 쓴다.
