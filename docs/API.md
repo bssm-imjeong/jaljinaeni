@@ -359,9 +359,9 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 
 관리자 토큰을 바꾼다. 헤더 `X-Admin-Token`에 지금 토큰을 넣는다. 관리자 화면 `/admin`의 [토큰 바꾸기]가 부른다.
 
-- 지금 토큰: `ADMIN_TOKEN_FILE`(기본 `server/data/admin_token.json`)이 있으면 그 해시, 없으면 `.env`의 `ADMIN_TOKEN`
+- 지금 토큰: `ADMIN_TOKEN_FILE`(기본 컨테이너 `/app/data/admin/admin_token.json`, 루트 compose의 `admin` 볼륨)이 있으면 그 해시, 없으면 `.env`의 `ADMIN_TOKEN`
 - 바꾸면 새 토큰의 sha256 해시만 파일에 저장한다 (토큰 값은 저장·로그 안 함). 이전 토큰은 바로 401
-- 토큰을 잊으면 서버에서 `server/data/admin_token.json`을 지우면 `.env`의 `ADMIN_TOKEN`으로 돌아간다
+- 토큰을 잊으면 `docker compose exec api rm data/admin/admin_token.json` 하면 `.env`의 `ADMIN_TOKEN`으로 돌아간다
 
 Request: `{"new_token": "..."}` — 16~200자, 앞뒤 공백 없음
 
