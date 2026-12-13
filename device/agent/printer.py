@@ -13,10 +13,13 @@ python-escpos는 블로킹 호출이라 에이전트에서는 asyncio.to_thread�
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import socket
 import subprocess
 import tempfile
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -170,6 +173,11 @@ def save_a4_pdf(image: Image.Image, path: Path) -> int:
 
 CUPS_PORT = 631
 HOST_CHECK_TIMEOUT = 2.0
+# lp가 돌려준 작업이 실제로 끝날 때까지 기다리는 최대 시간(초)과 확인 간격.
+# 파이 큐의 ipp 백엔드는 맥에서 인쇄가 끝나야 작업을 끝내므로, 끝났으면 종이가 나온 것이다.
+CUPS_JOB_TIMEOUT_SECONDS = 180.0
+CUPS_JOB_POLL_SECONDS = 2.0
+_JOB_ID_PATTERN = re.compile(r"request id is (\S+)")
 DEFAULT_CUPS_OPTIONS = ("media=A4", "fit-to-page")
 
 
@@ -203,11 +211,19 @@ class CupsPrinter:
         keep_dir: Path | None = None,
         host: str | None = None,
         options: tuple[str, ...] = DEFAULT_CUPS_OPTIONS,
+        job_timeout: float = CUPS_JOB_TIMEOUT_SECONDS,
+        job_poll: float = CUPS_JOB_POLL_SECONDS,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._printer_name = printer_name
         self._keep_dir = keep_dir  # 보낸 PDF를 남겨 둘 폴더 (확인용)
         self._host = host  # 프린터를 공유하는 컴퓨터 (비우면 확인 안 함)
         self._options = options
+        self._job_timeout = job_timeout
+        self._job_poll = job_poll
+        self._sleep = sleep
+        self._clock = clock
         # 맥에 닿는지 마지막으로 본 결과. 바뀔 때만 로그를 남긴다 (화면이 몇 초마다 물어봐서 로그가 넘친다)
         self._host_was_reachable: bool | None = None
 
@@ -262,4 +278,63 @@ class CupsPrinter:
             logger.error("lp failed: %s", done.stderr.strip())
             return PrintResult.failure("printer_offline")
         logger.info("sent %d page(s) to cups: %s", pages, done.stdout.strip())
-        return PrintResult.success()
+        match = _JOB_ID_PATTERN.search(done.stdout or "")
+        if match is None:
+            # 작업 번호를 모르면 확인할 수 없다. 예전처럼 보냈으면 성공으로 본다.
+            logger.warning("cannot find cups job id in lp output; not waiting for completion")
+            return PrintResult.success()
+        return self._wait_for_job(match.group(1))
+
+    def _wait_for_job(self, job_id: str) -> PrintResult:
+        """lp는 파이 대기열에 넣기만 하면 성공이라, 작업이 실제로 끝날 때까지 기다린다.
+
+        - 대기열에서 사라지면 성공 (맥에서 인쇄가 끝남)
+        - 보류(job-hold-until)되거나 job_timeout 안에 안 끝나면 작업을 지우고 printer_offline.
+          지우지 않으면 나중에 맥이 깨어날 때 같은 편지가 한 번 더 나온다.
+        """
+        # lpstat -o 는 작업 번호를 못 받는 CUPS가 있어서 큐 이름(mac_a4-7 → mac_a4)으로 묻는다.
+        destination = job_id.rsplit("-", 1)[0]
+        deadline = self._clock() + self._job_timeout
+        while True:
+            job_lines = self._pending_job_lines(destination, job_id)
+            if job_lines == []:
+                logger.info("cups job %s finished", job_id)
+                return PrintResult.success()
+            if job_lines is not None and any("job-hold-until" in line for line in job_lines):
+                logger.error("cups job %s is held; cancelling", job_id)
+                self._cancel_job(job_id)
+                return PrintResult.failure("printer_offline")
+            if self._clock() >= deadline:
+                logger.error("cups job %s did not finish in %.0fs; cancelling", job_id, self._job_timeout)
+                self._cancel_job(job_id)
+                return PrintResult.failure("printer_offline")
+            self._sleep(self._job_poll)
+
+    @staticmethod
+    def _pending_job_lines(destination: str, job_id: str) -> list[str] | None:
+        """아직 안 끝난 작업이면 그 작업의 lpstat -l 줄들, 끝났으면 [], 확인 못 하면 None."""
+        try:
+            done = subprocess.run(
+                ["lpstat", "-l", "-W", "not-completed", "-o", destination],
+                capture_output=True, text=True, timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            logger.warning("lpstat failed while waiting for %s: %s", job_id, error)
+            return None
+        if done.returncode != 0:
+            logger.warning("lpstat failed while waiting for %s: %s", job_id, (done.stderr or "").strip())
+            return None
+        lines: list[str] = []
+        in_job = False
+        for line in (done.stdout or "").splitlines():
+            if line and not line[0].isspace():
+                in_job = line.split()[0] == job_id
+            if in_job:
+                lines.append(line)
+        return lines
+
+    def _cancel_job(self, job_id: str) -> None:
+        try:
+            subprocess.run(["cancel", job_id], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            logger.warning("cannot cancel cups job %s", job_id, exc_info=True)
