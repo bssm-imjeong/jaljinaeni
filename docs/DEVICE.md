@@ -207,6 +207,32 @@ journalctl -u jaljinaeni -f    # 로그 보기
 
 ## 9. .env
 
+### 장치 토큰 켜기
+
+지금은 우체통 ID만 알면 누구나 우체통인 척 서버에 붙을 수 있다. 장치 토큰을 켜면 막힌다 (API.md WebSocket 인증).
+
+1. 우체통 파이마다 (a, b 둘 다):
+
+   ```bash
+   cd ~/jaljinaeni
+   bash scripts/deploy.sh device-token
+   sudo systemctl restart jaljinaeni
+   ```
+
+   토큰은 `device/.env`의 `DEVICE_TOKEN`에만 쓰고(권한 600), 화면에는 `mailbox-a:{sha256}` 한 줄만 나온다.
+2. 서버 파이 `server/.env`에 두 줄을 쉼표로 이어 넣고 다시 띄운다.
+
+   ```
+   DEVICE_TOKEN_HASHES=mailbox-a:{해시},mailbox-b:{해시}
+   ```
+
+   ```bash
+   bash scripts/deploy.sh server
+   ```
+
+서버 값이 비어 있는 동안은 토큰을 검사하지 않으므로 우체통을 먼저 바꿔도 끊기지 않는다. 서버에 넣은 뒤 우체통 로그에 `403`이 보이면 그 우체통의 해시가 틀린 것이다. `device-token`을 다시 돌리고 서버 값을 바꾼다.
+
+
 ```
 DEVICE_ID=mailbox-a
 SERVER_WS_URL=wss://서버주소/ws/device
