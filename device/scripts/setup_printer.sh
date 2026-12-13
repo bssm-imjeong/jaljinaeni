@@ -75,7 +75,7 @@ if [ -n "$MAC_HOST" ]; then
   # 맥의 .local 이름을 찾으려면 mDNS가 필요하다
   dpkg -s libnss-mdns >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y avahi-daemon libnss-mdns; }
   sudo systemctl enable --now avahi-daemon || true
-  if ! getent hosts "$MAC_HOST" >/dev/null; then
+  if ! getent ahosts "$MAC_HOST" >/dev/null; then
     echo "맥 주소 $MAC_HOST 를 못 찾았어요. 맥 IP로 다시 실행해 보세요 (맥에서 ipconfig getifaddr en0)." >&2
     exit 1
   fi
