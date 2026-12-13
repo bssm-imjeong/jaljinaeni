@@ -318,7 +318,7 @@ Response `200` (로그인 안 함 `401`, 등록한 가족이 아님 `403`, 없�
 
 ### GET /api/admin/device-errors (관리자)
 
-헤더 `X-Admin-Token`이 서버 `.env`의 `ADMIN_TOKEN`과 같아야 한다. 우체통이 3번 다시 해도 안 돼서 포기한 오류를 최신순으로 돌려준다.
+헤더 `X-Admin-Token`이 지금 관리자 토큰과 같아야 한다 (아래 [관리자 토큰](#put-apiadmintoken-관리자)). 우체통이 3번 다시 해도 안 돼서 포기한 오류를 최신순으로 돌려준다.
 
 | 쿼리 | 기본값 | 설명 |
 |---|---|---|
@@ -329,7 +329,26 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 | 코드 | 경우 |
 |---|---|
 | 401 | 토큰이 없거나 틀림 |
-| 503 | 서버에 `ADMIN_TOKEN`이 없음 |
+| 503 | 관리자 토큰이 없거나 토큰 파일을 못 읽음 |
+
+### PUT /api/admin/token (관리자)
+
+관리자 토큰을 바꾼다. 헤더 `X-Admin-Token`에 지금 토큰을 넣는다. 관리자 화면 `/admin`의 [토큰 바꾸기]가 부른다.
+
+- 지금 토큰: `ADMIN_TOKEN_FILE`(기본 `server/data/admin_token.json`)이 있으면 그 해시, 없으면 `.env`의 `ADMIN_TOKEN`
+- 바꾸면 새 토큰의 sha256 해시만 파일에 저장한다 (토큰 값은 저장·로그 안 함). 이전 토큰은 바로 401
+- 토큰을 잊으면 서버에서 `server/data/admin_token.json`을 지우면 `.env`의 `ADMIN_TOKEN`으로 돌아간다
+
+Request: `{"new_token": "..."}` — 16~200자, 앞뒤 공백 없음
+
+Response `204`
+
+| 코드 | 경우 |
+|---|---|
+| 401 | 지금 토큰이 없거나 틀림 |
+| 422 | 새 토큰이 짧거나 길거나 앞뒤에 공백 |
+| 500 | 파일에 저장 못 함 |
+| 503 | 관리자 토큰이 없거나 토큰 파일을 못 읽음 |
 
 ## WebSocket
 

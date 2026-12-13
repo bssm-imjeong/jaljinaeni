@@ -16,6 +16,8 @@ services:
 
     volumes:
       - ./app:/app/app
+      # 관리자 화면에서 바꾼 토큰 해시(data/admin_token.json). 다시 빌드해도 남는다
+      - ./data:/app/data
       # 보낸 사람 이름 안내음 wav (VOICES_DIR)
       - voices:/app/data/voices
 
