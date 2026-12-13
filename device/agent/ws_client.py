@@ -3,6 +3,7 @@
 - 우체통이 서버에 먼저 붙는다. 붙으면 `hello`, 그 뒤 30초마다 `heartbeat`.
 - 끊기면 1초, 2초, 4초 … 최대 30초 간격으로 계속 다시 붙는다.
 - 연결이 없을 때 보낸 버튼 답장 같은 이벤트는 최대 10개까지 모아 뒀다가 붙으면 보낸다.
+- 장치 토큰이 있으면 `Authorization: Bearer {토큰}` 헤더로 보낸다 (docs/SPEC.md F8). 토큰은 로그에 남기지 않는다.
 """
 
 from __future__ import annotations
@@ -45,8 +46,10 @@ class ServerConnection:
         heartbeat_interval: float = 30,
         reconnect_max_delay: float = 30,
         offline_buffer_size: int = 10,
+        device_token: str | None = None,
     ) -> None:
         self._url = url
+        self._headers = {"Authorization": f"Bearer {device_token}"} if device_token else None
         self._on_event = on_event
         self._printer_ok = printer_ok
         self._heartbeat_interval = heartbeat_interval
@@ -60,7 +63,13 @@ class ServerConnection:
         delays = backoff_delays(self._reconnect_max_delay)
         while True:
             try:
-                async with connect(self._url, open_timeout=10, ping_interval=20, ping_timeout=20) as websocket:
+                async with connect(
+                    self._url,
+                    additional_headers=self._headers,
+                    open_timeout=10,
+                    ping_interval=20,
+                    ping_timeout=20,
+                ) as websocket:
                     delays = backoff_delays(self._reconnect_max_delay)  # 붙으면 대기 시간을 처음부터
                     await self._run_session(websocket)
             except asyncio.CancelledError:
@@ -69,7 +78,11 @@ class ServerConnection:
                 logger.error("invalid SERVER_WS_URL: %s", self._url)
                 raise
             except InvalidStatus as error:
-                logger.error("server rejected connection: HTTP %s", error.response.status_code)
+                status_code = error.response.status_code
+                logger.error("server rejected connection: HTTP %s", status_code)
+                if status_code == 403:
+                    # 서버가 accept 전에 1008로 닫으면 HTTP 403이 온다: 토큰이 없거나 틀렸거나, DEVICE_ID가 없다.
+                    logger.error("check DEVICE_TOKEN and DEVICE_ID in device/.env (server DEVICE_TOKEN_HASHES)")
             except ConnectionClosed as error:
                 code = error.rcvd.code if error.rcvd else None
                 logger.warning("connection closed (code=%s)", code)

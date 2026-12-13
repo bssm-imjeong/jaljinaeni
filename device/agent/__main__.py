@@ -74,6 +74,7 @@ async def main() -> None:
         heartbeat_interval=config.heartbeat_interval,
         reconnect_max_delay=config.reconnect_max_delay,
         offline_buffer_size=config.offline_buffer_size,
+        device_token=config.device_token,
     )
     controller.attach_sender(connection.send)
 

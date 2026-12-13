@@ -15,6 +15,7 @@ import { SoundTestPage } from './pages/SoundTestPage';
 import { NicknamePage } from './pages/NicknamePage';
 import { PartnerPage } from './pages/PartnerPage';
 import { PeoplePage } from './pages/PeoplePage';
+import { PickupPage } from './pages/PickupPage';
 import { StatusPage } from './pages/StatusPage';
 import { WritePage } from './pages/WritePage';
 
@@ -37,6 +38,8 @@ function App() {
           <Route path="/people/:deviceId" element={<PeoplePage />} />
           <Route path="/partner/:deviceId" element={<PartnerPage />} />
           <Route path="/status/:deviceId" element={<StatusPage />} />
+          {/* 공공장소 우체통 받기 QR: 등록한 사람이 확인하면 인쇄 (docs/SPEC.md F11) */}
+          <Route path="/pickup/:code" element={<PickupPage />} />
           {/* 우체통 파이 키오스크 화면 (device/kiosk) */}
           <Route path="/device/:deviceId" element={<MailboxPage />} />
           {/* 스피커 소리 테스트: mp3를 올려 파이 스피커로 튼다 */}

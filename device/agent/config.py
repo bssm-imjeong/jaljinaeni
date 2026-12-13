@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
 
 DEVICE_DIR = Path(__file__).resolve().parent.parent
 
@@ -76,6 +79,8 @@ class Config:
     flag_down_angle: int
     # 적외선 센서 DO가 종이를 보면 LOW가 되는지 (HW-511은 LOW)
     paper_sensor_active_low: bool
+    # 장치 토큰 (docs/SPEC.md F8). 서버 접속 때 Authorization: Bearer 로 보낸다. 비우면 보내지 않는다
+    device_token: str | None = None
 
     @property
     def device_ws_url(self) -> str:
@@ -109,4 +114,14 @@ def load_config() -> Config:
         flag_up_angle=_int_env("FLAG_UP_ANGLE", 90),
         flag_down_angle=_int_env("FLAG_DOWN_ANGLE", 0),
         paper_sensor_active_low=_bool_env("PAPER_SENSOR_ACTIVE_LOW", default=True),
+        device_token=_device_token(),
     )
+
+
+def _device_token() -> str | None:
+    token = os.getenv("DEVICE_TOKEN", "").strip()
+    if not token:
+        # 서버가 토큰을 검사하면(DEVICE_TOKEN_HASHES) 접속이 거절된다.
+        logger.warning("DEVICE_TOKEN is empty; connecting without device token")
+        return None
+    return token

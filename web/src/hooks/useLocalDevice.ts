@@ -22,6 +22,16 @@ export function useLocalStatus(baseURL: string) {
   });
 }
 
+/** 공공장소 우체통 [편지 받기] */
+export function useStartPickup(baseURL: string) {
+  const client = useLocalApiClient(baseURL);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.startPickup(),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['local-status', baseURL] }),
+  });
+}
+
 export type MailboxPress =
   | { kind: 'quick-reply'; reply: QuickReply }
   | { kind: 'reply-sender'; residentId: number | null }

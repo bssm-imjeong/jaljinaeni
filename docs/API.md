@@ -316,6 +316,30 @@ Response `200` (로그인 안 함 `401`, 등록한 가족이 아님 `403`, 없�
   - 해결되지 않은 알림만 오래된 순서로 나온다. 생기고 사라지는 규칙은 [DB.md 알림 규칙](DB.md#알림-규칙)을 따른다.
   - `message`는 화면에 그대로 보여줄 문구다. `unread`는 하루가 넘으면 "보낸 편지를 N일째 읽지 않았어요", 아니면 "보낸 편지를 아직 읽지 않았어요". `offline`은 "할머니 우체통이 10분 넘게 연결되지 않았어요"
 
+### GET /api/pickup/{code} (공공장소 우체통, SPEC F11)
+
+받기 QR을 찍은 폰에 보여줄 정보. 로그인 필요(401). 코드를 쓰지 않는다.
+
+```json
+{ "device_id": "mailbox-b", "device_name": "가족 우체통", "waiting_count": 2, "expires_at": "2026-12-13T09:02:00Z", "is_member": true }
+```
+
+- 코드가 없거나 만료됐으면 `410`.
+
+### POST /api/pickup/{code}
+
+그 우체통에 등록한 사람이 [인쇄하기]를 눌렀다. 응답 `{ "printing": 2 }` (우체통으로 보낸 편지 수).
+
+순서: 코드 확인(없거나 만료 `410`) → 등록 확인(아니면 `403`, 코드는 쓰지 않음) → 우체통 연결 확인(꺼짐 `409`, 쓰지 않음) → 기다리는 편지 확인(0통 `409`, 쓰지 않음) → 코드 사용 → `pickup_ok` 전송 → 안 인쇄된 편지를 오래된 순서로 `new_letter`.
+
+| 상태 | detail |
+|---|---|
+| 403 | 이 우체통에 등록한 사람만 받을 수 있어요 |
+| 409 | 우체통이 꺼져 있어요 / 기다리는 편지가 없어요 |
+| 410 | QR이 만료됐어요. 우체통에서 [편지 받기]를 다시 눌러 주세요 |
+
+받기 코드는 서버 메모리에만 둔다 (서버 재시작하면 무효). 우체통마다 살아 있는 코드는 1개다.
+
 ### GET /api/admin/device-errors (관리자)
 
 헤더 `X-Admin-Token`이 서버 `.env`의 `ADMIN_TOKEN`과 같아야 한다. 우체통이 3번 다시 해도 안 돼서 포기한 오류를 최신순으로 돌려준다.
@@ -335,6 +359,7 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 
 - 경로: `/ws/device/{device_id}`
 - 우체통만 접속한다. 같은 ID로 새 연결이 오면 이전 연결을 끊는다.
+- 접속할 때 `Authorization: Bearer {DEVICE_TOKEN}` 헤더를 낸다. 서버 `DEVICE_TOKEN_HASHES`가 있으면 sha256으로 비교해 틀리거나 없으면 accept 전에 `1008`로 닫는다(클라이언트에는 HTTP 403). 비어 있으면 검사하지 않는다 (SPEC F8).
 - 메시지 형식은 양쪽 모두 같다.
 
 ```json
@@ -352,11 +377,15 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 | `printed` | 우체통 → 서버 | `{ "letter_id": 12 }` | 인쇄가 끝남. 서버는 `printed_at`을 기록한다 |
 | `read` | 우체통 → 서버 | `{ "source": "sensor" }` | 종이를 꺼냄. `source`는 `sensor` 또는 `button` |
 | `quick_reply` | 우체통 → 서버 | `{ "reply": "love", "resident_id": 2 }` | 버튼 답장. `thanks` / `love` / `miss`. `resident_id`(선택)는 "누가 보내세요?"에서 고른 어르신 |
+| `letters_waiting` | 서버 → 우체통 | `{ "count": 2 }` | 공공장소 우체통(`PICKUP_DEVICES`)에만. 편지가 저장될 때, `hello` 때(`new_letter` 대신), `printed` 처리 뒤. 내용과 보낸 사람은 보내지 않는다 |
+| `pickup_start` | 우체통 → 서버 | `{}` | 화면 [편지 받기]. 공공장소 우체통이 아니면 무시하고 로그 |
+| `pickup_code` | 서버 → 우체통 | `{ "url": "https://jal.imjemin.co.kr/pickup/…", "expires_at": "…Z" }` | 화면에 QR로 띄운다. 코드 값은 로그에 남기지 않는다 |
+| `pickup_ok` | 서버 → 우체통 | `{ "user_name": "제민" }` | 확인됨. 곧 `new_letter`가 이어진다. 화면의 QR을 지운다 |
 | `error` | 우체통 → 서버 | `{ "code": "render_failed", "letter_id": 12, "attempts": 3, "gave_up": true, "detail": "FontNotFoundError: ..." }` | 인쇄 실패 등. `letter_id`, `detail`은 없을 수 있다. 3번째 실패에 `gave_up: true` |
 
 ### 서버 동작
 
-- `hello`: 이 우체통 앞으로 온 편지 중 `printed_at`이 없는 것을 오래된 순서로 `new_letter`로 보낸다.
+- `hello`: 이 우체통 앞으로 온 편지 중 `printed_at`이 없는 것을 오래된 순서로 `new_letter`로 보낸다. 공공장소 우체통이면 대신 `letters_waiting`만 보낸다.
 - `printed`: 해당 편지의 `printed_at`을 채운다.
 - `read`: 이 우체통이 받은 편지 중 인쇄됐고 안 읽은 것을 모두 읽음(`read_at`)으로 바꾼다. 인쇄 전 편지와 이미 읽은 편지는 그대로 둔다. `source`는 로그에만 남기고 DB에는 저장하지 않는다. `source`가 `sensor`, `button`이 아니어도 읽음 처리는 한다.
 - `quick_reply`: `quick` 편지를 만들어 저장하고 짝 우체통에 `new_letter`로 보낸다. 그리고 `read`와 같은 읽음 처리를 한다. `sender_name`에는 `resident_id`의 어르신 이름을 넣는다. `resident_id`가 없거나, 정수가 아니거나, 다른 우체통의 어르신이면 그 값만 버리고(로그) 우체통 이름을 넣는다. 어르신이 누른 답장이 사라지면 안 되기 때문이다. 짝 우체통이 꺼져 있으면 다음 `hello` 때 보내진다. `reply`가 `thanks`, `love`, `miss`가 아니거나 짝 우체통이 없으면 아무것도 하지 않고 로그만 남긴다.
@@ -382,7 +411,6 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 ## 확인이 필요한 것
 
 - 노션 API 명세서에 넣어 둔 이벤트 7개와 이름이나 data가 다르면 한쪽으로 맞춘다.
-- 우체통 인증은 아래 "바뀔 API"의 장치 토큰으로 넣는다 (SPEC F8).
 
 ## 바뀔 API (SPEC F0·F8·F9·F10, 아직 구현 전)
 
@@ -406,7 +434,7 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 
 ### WebSocket
 
-- 접속: `/ws/device/{device_id}?token={DEVICE_TOKEN}`. 토큰이 `devices.token_hash`와 다르면 코드 4401로 끊는다.
+- 장치 토큰은 `Authorization` 헤더와 `.env` 해시로 구현했다 (위 WebSocket). `devices.token_hash` 컬럼으로 옮기는 건 발표 뒤.
 - `handwritten_letter` (우체통 → 서버) 추가: `{ "image": "<PNG base64>", "width": 600, "height": 1024, "resident": "할머니" }`. 최대 500KB. 넘거나 PNG가 아니면 저장하지 않고 로그만 남긴다 (이미지 내용은 로그에 넣지 않는다).
 - `quick_reply`: 짝 우체통 대신 그 우체통에 등록한 가족 웹 편지함에 남긴다 (짝 우체통이 연결돼 있으면 거기서도 인쇄).
 
