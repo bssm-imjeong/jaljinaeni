@@ -141,7 +141,7 @@ def create_local_api(
     is_connected: Callable[[], bool],
     allowed_origins: tuple[str, ...],
     sound: SoundPlayer | None = None,
-    printer_mode: str = "file",
+    printer_mode: str | Callable[[], str] = "file",
     join_url: str | None = None,
 ) -> FastAPI:
     # 시연 편지 id. 서버 편지 id와 겹치지 않게 큰 수에서 시작한다
@@ -171,7 +171,7 @@ def create_local_api(
             gave_up_letter_count=controller.gave_up_letter_count,
             waiting_letter_count=controller.waiting_letter_count,
             unread_letters=[UnreadLetter(**letter) for letter in controller.unread_letters],
-            printer_mode=printer_mode,
+            printer_mode=printer_mode() if callable(printer_mode) else printer_mode,
             join_qr=join_qr_png is not None,
             last_quick_reply=controller.last_quick_reply,
             residents=[Resident(**resident) for resident in controller.residents],

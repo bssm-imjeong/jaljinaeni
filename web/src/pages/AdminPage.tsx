@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, LogOut, RefreshCw } from 'lucide-react';
+import { Loader2, LogOut, Printer, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 import { fetchDeviceErrors, type DeviceError } from '../api/admin';
 import { getErrorStatus } from '../api/client';
@@ -87,6 +88,13 @@ function ErrorList({ token, onLogout }: { token: string; onLogout: () => void })
           <p className="text-sm text-cocoa-soft">우체통이 3번 다시 해도 안 돼서 멈춘 오류예요. 30초마다 새로 불러와요.</p>
         </div>
         <div className="flex gap-2">
+          <Link
+            to="/admin/printer"
+            className="flex items-center gap-1 rounded-field border-2 border-kraft bg-paper px-3 py-2 font-bold"
+          >
+            <Printer size={18} aria-hidden />
+            프린터 설정
+          </Link>
           <button
             type="button"
             onClick={() => errorsQuery.refetch()}

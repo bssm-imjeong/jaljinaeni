@@ -6,3 +6,5 @@ out/
 assets/fonts/*.ttf
 assets/fonts/*.otf
 assets/sounds/cache/
+# 관리자 페이지에서 바꾼 프린터 설정 (printer.json)
+data/

@@ -17,7 +17,7 @@ from app.admin import service as admin_service
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.devices import service as device_service
-from app.devices.connection_manager import connection_manager, sound_status
+from app.devices.connection_manager import connection_manager, printer_status, sound_status
 from app.letters import delivery
 from app.letters import service as letter_service
 from app.pickup import service as pickup_service
@@ -135,6 +135,18 @@ async def handle_sound_status(device_id: str, data: dict[str, Any]) -> None:
     sound_status[device_id] = data
 
 
+async def handle_printer_status(device_id: str, data: dict[str, Any]) -> None:
+    """프린터 설정 결과. 관리자 프린터 설정 화면이 GET으로 읽어 간다."""
+    printer_status[device_id] = data
+    logger.info(
+        "device %s printer_status (mode=%s, ok=%s, reachable=%s)",
+        device_id,
+        data.get("mode"),
+        data.get("ok"),
+        data.get("reachable"),
+    )
+
+
 async def handle_pickup_start(device_id: str, data: dict[str, Any]) -> None:
     """공공장소 우체통 화면의 [편지 받기]. 받기 QR(1회용 코드)을 만들어 보낸다 (docs/SPEC.md F11)."""
     if not pickup_service.is_pickup_device(device_id):
@@ -159,6 +171,7 @@ EVENT_HANDLERS: dict[str, EventHandler] = {
     "quick_reply": handle_quick_reply,
     "error": handle_error,
     "sound_status": handle_sound_status,
+    "printer_status": handle_printer_status,
     "pickup_start": handle_pickup_start,
 }
 

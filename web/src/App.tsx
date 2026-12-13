@@ -5,6 +5,7 @@ import { MailQuestion } from 'lucide-react';
 import { MessageScreen } from './components/MessageScreen';
 import { AdminPage } from './pages/AdminPage';
 import { HomePage } from './pages/HomePage';
+import { AdminPrinterPage } from './pages/AdminPrinterPage';
 import { AdminSoundPage } from './pages/AdminSoundPage';
 import { InboxPage } from './pages/InboxPage';
 import { JoinCodePage, JoinScanPage } from './pages/JoinPage';
@@ -48,6 +49,8 @@ function App() {
           <Route path="/admin" element={<AdminPage />} />
           {/* 관리자: 우체통 스피커 소리 테스트 (서버 경유로 파이에서 재생) */}
           <Route path="/admin/sound" element={<AdminSoundPage />} />
+          {/* 관리자: 맥 공유 프린터 주소 바꾸기 (서버 경유로 파이가 CUPS 큐를 다시 등록) */}
+          <Route path="/admin/printer" element={<AdminPrinterPage />} />
           <Route
             path="*"
             element={
