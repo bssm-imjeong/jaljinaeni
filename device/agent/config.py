@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from dotenv import load_dotenv
 
+logger = logging.getLogger(__name__)
+
 DEVICE_DIR = Path(__file__).resolve().parent.parent
+# 관리자 페이지에서 바꾼 프린터 설정 (agent/printer_setup.py). 있으면 .env보다 우선
+PRINTER_SETTINGS_PATH = DEVICE_DIR / "data" / "printer.json"
 
 
 def _bool_env(name: str, default: bool = False) -> bool:
@@ -76,6 +81,10 @@ class Config:
     flag_down_angle: int
     # 적외선 센서 DO가 종이를 보면 LOW가 되는지 (HW-511은 LOW)
     paper_sensor_active_low: bool
+    # 맥의 CUPS 큐 이름. 관리자 페이지에서 정했을 때만 안다 (printer.json)
+    printer_cups_queue: str | None = None
+    # 장치 토큰 (docs/SPEC.md F8). 서버 접속 때 Authorization: Bearer 로 보낸다. 비우면 보내지 않는다
+    device_token: str | None = None
 
     @property
     def device_ws_url(self) -> str:
@@ -83,6 +92,30 @@ class Config:
 
 
 def load_config() -> Config:
+    config = _load_env_config()
+    return _apply_saved_printer_settings(config)
+
+
+def _apply_saved_printer_settings(config: Config, path: Path = PRINTER_SETTINGS_PATH) -> Config:
+    """관리자 페이지에서 바꾼 프린터 설정(printer.json)이 있으면 .env의 PRINTER_MODE·NAME·HOST보다 우선한다."""
+    from agent.printer_setup import load_printer_settings  # PIL을 쓰는 모듈이라 필요할 때만 읽는다
+
+    saved = load_printer_settings(path)
+    if saved is None:
+        return config
+    logger.info("using saved printer settings from %s (mode=%s, host=%s)", path, saved["mode"], saved.get("host"))
+    if saved["mode"] == "file":
+        return replace(config, printer_mode="file", printer_cups_host=None, printer_cups_queue=None)
+    return replace(
+        config,
+        printer_mode="cups",
+        printer_cups_name=saved.get("name") or "mac_a4",
+        printer_cups_host=saved["host"],
+        printer_cups_queue=saved["queue"],
+    )
+
+
+def _load_env_config() -> Config:
     load_dotenv(DEVICE_DIR / ".env")
     device_id = os.getenv("DEVICE_ID", "").strip()
     server_ws_url = os.getenv("SERVER_WS_URL", "").strip()
@@ -109,4 +142,14 @@ def load_config() -> Config:
         flag_up_angle=_int_env("FLAG_UP_ANGLE", 90),
         flag_down_angle=_int_env("FLAG_DOWN_ANGLE", 0),
         paper_sensor_active_low=_bool_env("PAPER_SENSOR_ACTIVE_LOW", default=True),
+        device_token=_device_token(),
     )
+
+
+def _device_token() -> str | None:
+    token = os.getenv("DEVICE_TOKEN", "").strip()
+    if not token:
+        # 서버가 토큰을 검사하면(DEVICE_TOKEN_HASHES) 접속이 거절된다.
+        logger.warning("DEVICE_TOKEN is empty; connecting without device token")
+        return None
+    return token

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class DeviceErrorResponse(BaseModel):
@@ -31,6 +31,40 @@ class SoundCommandRequest(BaseModel):
 
 class SoundCommandResponse(BaseModel):
     sent: bool
+
+
+# 맥 주소(IP 또는 .local 이름)와 CUPS 큐 이름. 우체통이 lpadmin 인자로 쓰므로 글자를 좁게 막는다.
+PRINTER_HOST_PATTERN = r"^[A-Za-z0-9.-]{1,253}$"
+PRINTER_QUEUE_PATTERN = r"^[A-Za-z0-9_.-]{1,127}$"
+
+
+class PrinterCommandRequest(BaseModel):
+    """프린터 설정 명령. cups면 맥 주소(host)와 맥의 큐 이름(queue)이 필요하다. file이면 둘 다 안 쓴다."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    mode: Literal["cups", "file"]
+    host: str | None = Field(default=None, pattern=PRINTER_HOST_PATTERN, examples=["192.168.0.12"])
+    queue: str | None = Field(default=None, pattern=PRINTER_QUEUE_PATTERN, examples=["YXQ_HM_24_28_2"])
+
+    @model_validator(mode="after")
+    def require_host_and_queue_for_cups(self) -> "PrinterCommandRequest":
+        if self.mode == "cups" and (not self.host or not self.queue):
+            raise ValueError("cups는 host와 queue가 필요해요")
+        if self.mode == "file":
+            self.host = None
+            self.queue = None
+        return self
+
+
+class PrinterCommandResponse(BaseModel):
+    sent: bool
+
+
+class PrinterStatusResponse(BaseModel):
+    connected: bool
+    # 우체통이 마지막으로 보낸 printer_status (mode, host, queue, ok, reachable, error, updated_at). 아직 없으면 null
+    status: dict[str, Any] | None
 
 
 class SoundStatusResponse(BaseModel):

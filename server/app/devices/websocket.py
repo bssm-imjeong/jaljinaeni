@@ -1,20 +1,26 @@
 """우체통 WebSocket (docs/API.md WebSocket)
 
 메시지는 양쪽 모두 {"event": "이름", "data": {...}} 형식이다.
+접속할 때 `Authorization: Bearer {장치 토큰}` 헤더를 본다 (docs/SPEC.md F8).
 """
 
+import hashlib
+import hmac
 import logging
+from datetime import timezone
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
 from app.admin import service as admin_service
+from app.core.config import settings
 from app.core.database import SessionLocal
 from app.devices import service as device_service
-from app.devices.connection_manager import connection_manager, sound_status
+from app.devices.connection_manager import connection_manager, printer_status, sound_status
 from app.letters import delivery
 from app.letters import service as letter_service
+from app.pickup import service as pickup_service
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +61,9 @@ async def handle_printed(device_id: str, data: dict[str, Any]) -> None:
         return
     with SessionLocal() as db:
         delivery.mark_printed(db, device_id, letter_id)
+    # 공공장소 우체통은 기다리는 편지 수를 다시 알려 준다 (화면 "편지 N통이 기다려요").
+    if pickup_service.is_pickup_device(device_id):
+        await delivery.notify_waiting(device_id)
 
 
 # read 이벤트의 source: 종이를 꺼낸 걸 센서가 알아챘는지, 어르신이 버튼을 눌렀는지
@@ -126,6 +135,34 @@ async def handle_sound_status(device_id: str, data: dict[str, Any]) -> None:
     sound_status[device_id] = data
 
 
+async def handle_printer_status(device_id: str, data: dict[str, Any]) -> None:
+    """프린터 설정 결과. 관리자 프린터 설정 화면이 GET으로 읽어 간다."""
+    printer_status[device_id] = data
+    logger.info(
+        "device %s printer_status (mode=%s, ok=%s, reachable=%s)",
+        device_id,
+        data.get("mode"),
+        data.get("ok"),
+        data.get("reachable"),
+    )
+
+
+async def handle_pickup_start(device_id: str, data: dict[str, Any]) -> None:
+    """공공장소 우체통 화면의 [편지 받기]. 받기 QR(1회용 코드)을 만들어 보낸다 (docs/SPEC.md F11)."""
+    if not pickup_service.is_pickup_device(device_id):
+        logger.warning("device %s sent pickup_start but is not a pickup device; ignored", device_id)
+        return
+    pickup_code = pickup_service.create_code(device_id)
+    expires_at = pickup_code.expires_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    # 코드 값은 로그에 남기지 않는다. 찍으면 누구든 로그인 화면까지 갈 수 있다.
+    logger.info("device %s pickup code created (expires %s)", device_id, expires_at)
+    await connection_manager.send_event(
+        device_id,
+        "pickup_code",
+        {"url": pickup_service.pickup_url(pickup_code), "expires_at": expires_at},
+    )
+
+
 EVENT_HANDLERS: dict[str, EventHandler] = {
     "hello": handle_hello,
     "heartbeat": handle_heartbeat,
@@ -134,7 +171,28 @@ EVENT_HANDLERS: dict[str, EventHandler] = {
     "quick_reply": handle_quick_reply,
     "error": handle_error,
     "sound_status": handle_sound_status,
+    "printer_status": handle_printer_status,
+    "pickup_start": handle_pickup_start,
 }
+
+
+def device_token_ok(device_id: str, authorization: str | None) -> bool:
+    """장치 토큰 확인 (docs/SPEC.md F8). DEVICE_TOKEN_HASHES가 비어 있으면 검사하지 않는다 (개발용).
+
+    토큰은 sha256으로 바꿔 서버에 둔 값과 hmac.compare_digest로 비교한다. 토큰 값은 로그에 남기지 않는다.
+    """
+    token_hashes = settings.device_token_hash_map
+    if not token_hashes:
+        logger.warning("DEVICE_TOKEN_HASHES is empty; device %s connects without token check", device_id)
+        return True
+    expected = token_hashes.get(device_id)
+    if expected is None:
+        return False
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return False
+    actual = hashlib.sha256(token.strip().encode()).hexdigest()
+    return hmac.compare_digest(actual, expected)
 
 
 def _device_exists(device_id: str) -> bool:
@@ -146,6 +204,10 @@ def _device_exists(device_id: str) -> bool:
 async def device_websocket(websocket: WebSocket, device_id: str) -> None:
     if not _device_exists(device_id):
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="unknown device")
+        return
+    if not device_token_ok(device_id, websocket.headers.get("authorization")):
+        logger.warning("device %s rejected: missing or wrong device token", device_id)
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="invalid device token")
         return
 
     await websocket.accept()

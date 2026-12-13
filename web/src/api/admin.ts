@@ -60,3 +60,38 @@ export async function sendSoundCommand(adminToken: string, deviceId: string, com
     headers: { 'X-Admin-Token': adminToken },
   });
 }
+
+/** 프린터 설정 (POST /api/admin/devices/{id}/printer). cups면 맥 주소와 맥의 큐 이름이 필요하다 */
+export type PrinterCommand = { mode: 'cups'; host: string; queue: string } | { mode: 'file' };
+
+/** 우체통이 마지막으로 알려 준 프린터 상태 */
+export interface DevicePrinterStatus {
+  mode: 'cups' | 'file' | 'escpos';
+  host: string | null;
+  queue: string | null;
+  /** 마지막 설정 바꾸기가 성공했는지 */
+  ok: boolean;
+  /** 맥 631 포트에 닿는지. 맥 주소가 없으면 null */
+  reachable: boolean | null;
+  error: string | null;
+  updated_at: string;
+}
+
+export interface PrinterStatusResponse {
+  connected: boolean;
+  status: DevicePrinterStatus | null;
+}
+
+export async function fetchPrinterStatus(adminToken: string, deviceId: string): Promise<PrinterStatusResponse> {
+  const response = await apiClient.get<PrinterStatusResponse>(
+    `/api/admin/devices/${encodeURIComponent(deviceId)}/printer`,
+    { headers: { 'X-Admin-Token': adminToken } },
+  );
+  return response.data;
+}
+
+export async function sendPrinterCommand(adminToken: string, deviceId: string, command: PrinterCommand): Promise<void> {
+  await apiClient.post(`/api/admin/devices/${encodeURIComponent(deviceId)}/printer`, command, {
+    headers: { 'X-Admin-Token': adminToken },
+  });
+}

@@ -13,6 +13,7 @@ from app.core.database import init_db
 from app.devices.router import router as devices_router
 from app.devices.websocket import router as device_websocket_router
 from app.letters.router import router as letters_router
+from app.pickup.router import router as pickup_router
 from app.relationships.router import router as relationships_router
 from app.users.router import router as users_router
 from app.voices.router import router as voices_router
@@ -53,6 +54,7 @@ app.include_router(relationships_router)
 app.include_router(users_router)
 app.include_router(admin_router)
 app.include_router(voices_router)
+app.include_router(pickup_router)
 
 
 @app.get("/")

@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.auth.session import SESSION_COOKIE_NAME, make_session_token  # noqa: E402
 from app.core.database import Base, SessionLocal, engine, init_db  # noqa: E402
 from app.devices.model import DeviceMember  # noqa: E402
+from app.pickup import service as pickup_service  # noqa: E402
 from app.users.model import User  # noqa: E402
 from app.main import app  # noqa: E402
 from seed import seed  # noqa: E402
@@ -33,6 +34,8 @@ def fresh_db():
     Base.metadata.drop_all(bind=engine)
     init_db()
     seed()
+    # 받기 QR 코드는 서버 메모리에 있어서 테스트마다 비운다.
+    pickup_service.clear()
     yield
 
 

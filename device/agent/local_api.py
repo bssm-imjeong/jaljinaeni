@@ -13,6 +13,8 @@
 - POST /printer/retry "종이 넣었어요" / "다시 해 보기". 3번 실패해서 멈춘 편지를 다시 인쇄한다
 - GET  /letters/{id}/image 인쇄한 편지 이미지(PNG). 화면에 "종이 편지"로 보여준다
 - GET  /join-qr      가족 연결 QR 이미지(PNG). JOIN_URL이 비어 있으면 404
+- POST /pickup       공공장소 우체통 [편지 받기]. 서버에 받기 QR을 달라고 한다 (docs/SPEC.md F11)
+- GET  /pickup-qr    받기 QR 이미지(PNG). 없거나 만료됐으면 404
 - POST /demo/letter  시연용: 서버 없이 이 우체통에 편지가 온 것처럼 만든다 {"sender_name", "content"}
 - 스피커 테스트 (/device/:deviceId/sound-test 화면):
   GET /sound, POST /sound/upload?name=, /sound/youtube {url}, /sound/play?name=, /sound/stop, /sound/volume?v=
@@ -103,6 +105,18 @@ class StatusResponse(BaseModel):
     residents: list[Resident]
     # "누가 보내세요?"를 고르는 중인 답장. 없으면 null
     pending_reply: PendingReply | None
+    # 공공장소 우체통 (docs/SPEC.md F11). 서버에서 인쇄를 기다리는 편지 수. 인쇄 큐의 waiting_letter_count와 다르다
+    pickup_waiting_count: int
+    # 받기 QR 주소와 만료 시각. 없거나 만료됐으면 null. QR 이미지는 GET /pickup-qr
+    pickup_url: str | None
+    pickup_expires_at: str | None
+    # 받기 QR로 확인된 사람 이름 (확인 뒤 30초). "○○님 편지를 인쇄해요"
+    pickup_user_name: str | None
+
+
+class PickupStartResponse(BaseModel):
+    # 서버에 보냈으면 true. 연결이 없으면 false (화면에 "다시 눌러 주세요")
+    requested: bool
 
 
 class RetryResponse(BaseModel):
@@ -127,7 +141,7 @@ def create_local_api(
     is_connected: Callable[[], bool],
     allowed_origins: tuple[str, ...],
     sound: SoundPlayer | None = None,
-    printer_mode: str = "file",
+    printer_mode: str | Callable[[], str] = "file",
     join_url: str | None = None,
 ) -> FastAPI:
     # 시연 편지 id. 서버 편지 id와 겹치지 않게 큰 수에서 시작한다
@@ -157,12 +171,28 @@ def create_local_api(
             gave_up_letter_count=controller.gave_up_letter_count,
             waiting_letter_count=controller.waiting_letter_count,
             unread_letters=[UnreadLetter(**letter) for letter in controller.unread_letters],
-            printer_mode=printer_mode,
+            printer_mode=printer_mode() if callable(printer_mode) else printer_mode,
             join_qr=join_qr_png is not None,
             last_quick_reply=controller.last_quick_reply,
             residents=[Resident(**resident) for resident in controller.residents],
             pending_reply=controller.pending_reply,
+            pickup_waiting_count=controller.pickup_waiting_count,
+            pickup_url=controller.pickup_url,
+            pickup_expires_at=controller.pickup_expires_at,
+            pickup_user_name=controller.pickup_user_name,
         )
+
+    @app.post("/pickup", response_model=PickupStartResponse)
+    async def start_pickup() -> PickupStartResponse:
+        return PickupStartResponse(requested=await controller.start_pickup())
+
+    @app.get("/pickup-qr")
+    def pickup_qr() -> Response:
+        url = controller.pickup_url
+        if url is None:
+            raise HTTPException(status_code=404, detail="받기 QR이 없어요")
+        # 1회용 코드라 저장하지 않는다
+        return Response(content=make_join_qr_png(url), media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @app.post("/quick-reply", response_model=PressResponse)
     async def quick_reply(request: QuickReplyRequest) -> PressResponse:
