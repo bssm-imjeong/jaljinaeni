@@ -5,7 +5,8 @@
 
 - file   (기본) 인쇄 대신 PNG로 저장한다. 감열 프린터가 없을 때 시연용. 화면에는 편지 이미지가 나온다
 - escpos  Bisofice 58mm USB 감열 프린터 (python-escpos, 또는 /dev/usb/lp0)
-- cups    실습실 일반 프린터 (A4). 편지 이미지를 A4 PDF로 만들어 `lp`로 보낸다
+- cups    실습실 일반 프린터 (A4). 편지 이미지를 A4 PDF로 만들어 `lp`로 보낸다.
+          맥이 공유한 프린터(PRINTER_CUPS_HOST)면 보내기 전에 맥이 켜져 있는지 확인한다
 python-escpos는 블로킹 호출이라 에이전트에서는 asyncio.to_thread로 부른다.
 """
 
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+import socket
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -156,25 +158,65 @@ def save_a4_pdf(image: Image.Image, path: Path) -> int:
     return len(pages)
 
 
-class CupsPrinter:
-    """PRINTER_MODE=cups: 실습실 일반 프린터. CUPS에 등록된 프린터로 `lp`를 부른다.
+CUPS_PORT = 631
+HOST_CHECK_TIMEOUT = 2.0
+DEFAULT_CUPS_OPTIONS = ("media=A4", "fit-to-page")
 
-    파이에서 한 번만: sudo apt install cups && sudo usermod -aG lpadmin ubuntu
-    프린터 등록 후 `lpstat -p`에 나오는 이름을 PRINTER_CUPS_NAME에 적는다. 비우면 기본 프린터.
+
+def parse_cups_options(value: str | None) -> tuple[str, ...]:
+    """PRINTER_CUPS_OPTIONS="media=A4,fit-to-page" → ("media=A4", "fit-to-page"). 비우면 기본값."""
+    options = tuple(item.strip() for item in (value or "").split(",") if item.strip())
+    return options or DEFAULT_CUPS_OPTIONS
+
+
+def host_reachable(host: str, timeout: float = HOST_CHECK_TIMEOUT) -> bool:
+    """host 또는 host:port 에 TCP로 붙어 본다 (포트 없으면 CUPS 631)."""
+    name, _, port = host.rpartition(":") if host.count(":") == 1 else (host, "", "")
+    try:
+        with socket.create_connection((name, int(port) if port else CUPS_PORT), timeout=timeout):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
+class CupsPrinter:
+    """PRINTER_MODE=cups: CUPS에 등록된 프린터로 `lp`를 부른다. 준비는 scripts/setup_printer.sh.
+
+    - 실습실 프린터: USB로 꽂고 PRINTER_CUPS_NAME=lab
+    - 맥이 공유한 프린터(A4 감열 HM-24-28 등): PRINTER_CUPS_HOST=맥주소. 파이의 `lp`는 맥이 꺼져 있어도
+      파이 대기열에 넣고 성공을 돌려주므로, 보내기 전에 맥 631 포트를 확인하고 안 닿으면 printer_offline.
     """
 
-    def __init__(self, printer_name: str | None = None, keep_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        printer_name: str | None = None,
+        keep_dir: Path | None = None,
+        host: str | None = None,
+        options: tuple[str, ...] = DEFAULT_CUPS_OPTIONS,
+    ) -> None:
         self._printer_name = printer_name
         self._keep_dir = keep_dir  # 보낸 PDF를 남겨 둘 폴더 (확인용)
+        self._host = host  # 프린터를 공유하는 컴퓨터 (비우면 확인 안 함)
+        self._options = options
 
     def _lp_command(self, path: Path) -> list[str]:
         cmd = ["lp"]
         if self._printer_name:
             cmd += ["-d", self._printer_name]
-        return [*cmd, "-o", "media=A4", "-o", "fit-to-page", str(path)]
+        for option in self._options:
+            cmd += ["-o", option]
+        return [*cmd, str(path)]
+
+    def _host_ok(self) -> bool:
+        if not self._host:
+            return True
+        if host_reachable(self._host):
+            return True
+        logger.error("print host %s is not reachable (맥이 꺼졌거나 잠들었거나 프린터 공유가 꺼짐)", self._host)
+        return False
 
     def is_ready(self) -> bool:
-        if shutil.which("lp") is None:
+        if shutil.which("lp") is None or not self._host_ok():
             return False
         cmd = ["lpstat", "-p", self._printer_name] if self._printer_name else ["lpstat", "-d"]
         try:
@@ -186,6 +228,8 @@ class CupsPrinter:
     def print_image(self, image: Image.Image) -> PrintResult:
         if shutil.which("lp") is None:
             logger.error("lp not found (sudo apt install cups-client)")
+            return PrintResult.failure("printer_offline")
+        if not self._host_ok():
             return PrintResult.failure("printer_offline")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / f"letter_{datetime.now():%Y%m%d_%H%M%S}.pdf"

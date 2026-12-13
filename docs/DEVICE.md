@@ -215,6 +215,8 @@ PRINTER_PID=0x0000
 PRINTER_DEVICE_FILE=           # USB로 안 열리면 /dev/usb/lp0
 PRINTER_MODE=file             # file / escpos / cups
 PRINTER_CUPS_NAME=             # cups일 때 lpstat -p 이름. 비우면 기본 프린터
+PRINTER_CUPS_HOST=             # 맥이 공유한 프린터면 맥 주소. 인쇄 전에 맥 631 포트 확인
+PRINTER_CUPS_OPTIONS=          # lp -o 옵션, 쉼표 구분. 비우면 media=A4,fit-to-page
 MOCK_HARDWARE=0
 SOUND_DEVICE=                  # 안내음 출력 (aplay -l). 비우면 기본
 JOIN_URL=                      # 가족 연결 QR 주소 https://.../join/{등록 코드}. 비우면 QR 안 뜸
@@ -236,6 +238,23 @@ bash device/scripts/setup_printer.sh
 
 CUPS·드라이버 설치, 프린터 등록(`lab`), 인쇄 설정 변경, 에이전트 재시작까지 한다. 프린터 없이 미리 실행하면 설치만 한다.
 주소가 여러 개거나 네트워크 프린터면 주소를 붙여 실행하고, 프린터 없이 시연하려면 `--off`를 붙인다 (`PRINTER_MODE=file`).
+
+#### 맥이 공유한 A4 감열 프린터 (HM-24-28)
+
+리눅스 드라이버가 없는 프린터(Marklife/레터치 HM-24-28, 맥 이름 `YXQ HM-24-28`)는 맥에 연결해 두고 맥이 공유한다.
+파이는 raw 큐로 PDF만 넘기고 변환은 맥 드라이버가 한다.
+
+1. 맥: 시스템 설정 > 일반 > 공유 > **프린터 공유** 켜고 프린터 체크. 맥 터미널 `lpstat -p`로 큐 이름(예: `YXQ_HM_24_28_2`), `scutil --get LocalHostName`으로 맥 이름 확인. 시연 중엔 `caffeinate -dis`로 잠자기 막기
+2. 파이(두 대 모두):
+
+```bash
+bash device/scripts/setup_printer.sh --mac imjemin-ui-MacBookAir.local YXQ_HM_24_28_2
+```
+
+mDNS(avahi) 설치, 큐 `mac_a4` 등록(`-m raw`, `printer-error-policy=retry-job`), `.env`에 `PRINTER_MODE=cups`·`PRINTER_CUPS_NAME=mac_a4`·`PRINTER_CUPS_HOST=맥주소` 쓰고 에이전트 재시작까지 한다. `.local`이 안 찾아지면 맥 IP를 쓴다.
+
+파이의 `lp`는 맥이 꺼져 있어도 파이 대기열에 넣고 성공을 돌려준다. 그래서 `PRINTER_CUPS_HOST`가 있으면 인쇄 전에 맥 631 포트를 확인하고, 안 닿으면 `printer_offline`으로 실패 처리한다(편지는 `printed`가 안 가서 나중에 다시 온다).
+맥은 켜져 있는데 프린터만 빠져 있으면 맥 대기열에 쌓였다가 다시 꽂으면 나온다.
 
 `MOCK_HARDWARE=1`이면 아케이드 버튼·LED(GPIO) 없이 로그만 찍는다 (노트북). 인쇄는 `PRINTER_MODE`가 따로 정한다.
 
