@@ -208,6 +208,8 @@ class CupsPrinter:
         self._keep_dir = keep_dir  # 보낸 PDF를 남겨 둘 폴더 (확인용)
         self._host = host  # 프린터를 공유하는 컴퓨터 (비우면 확인 안 함)
         self._options = options
+        # 맥에 닿는지 마지막으로 본 결과. 바뀔 때만 로그를 남긴다 (화면이 몇 초마다 물어봐서 로그가 넘친다)
+        self._host_was_reachable: bool | None = None
 
     def _lp_command(self, path: Path) -> list[str]:
         cmd = ["lp"]
@@ -220,10 +222,14 @@ class CupsPrinter:
     def _host_ok(self) -> bool:
         if not self._host:
             return True
-        if host_reachable(self._host):
-            return True
-        logger.error("print host %s is not reachable (맥이 꺼졌거나 잠들었거나 프린터 공유가 꺼짐)", self._host)
-        return False
+        reachable = host_reachable(self._host)
+        if reachable != self._host_was_reachable:
+            if reachable:
+                logger.info("print host %s is reachable", self._host)
+            else:
+                logger.error("print host %s is not reachable (맥이 꺼졌거나 잠들었거나 프린터 공유가 꺼짐)", self._host)
+            self._host_was_reachable = reachable
+        return reachable
 
     def is_ready(self) -> bool:
         if shutil.which("lp") is None or not self._host_ok():

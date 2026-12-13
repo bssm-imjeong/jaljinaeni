@@ -22,6 +22,7 @@ LED, 소리, 아케이드 버튼은 hardware.py가 붙인다. 인쇄가 끝나�
 
 이미지 만들기나 인쇄가 실패하면 `print_failed`와 `print_error_code`가 켜지고, 3번 다 실패한 편지는
 `failed_letters`에 남는다. 화면의 "종이 넣었어요" / "다시 해 보기"(`retry_failed_letters`)를 누르면 다시 큐에 넣는다.
+버튼을 안 눌러도 `watch_printer`가 프린터가 다시 준비되면(맥이 깨어나면 등) 알아서 다시 넣는다.
 """
 
 from __future__ import annotations
@@ -45,6 +46,8 @@ SendEvent = Callable[..., Awaitable[bool]]
 
 PRINT_ATTEMPTS = 3
 RETRY_DELAY_SECONDS = 30
+# 멈춘 편지가 있을 때 프린터가 다시 준비됐는지 보는 간격(초)
+PRINTER_WATCH_SECONDS = 15
 # 서버가 printed를 못 받고 재연결 때 같은 편지를 다시 보내면 또 찍지 않고 printed만 다시 보낸다.
 REMEMBERED_PRINTED_LETTERS = 50
 # 같은 종류의 버튼(답장끼리, 읽음끼리)을 연속으로 눌러도 이 시간(초)에 한 번만 보낸다 (docs/DEVICE.md 3장).
@@ -345,7 +348,25 @@ class MailboxController:
                 await asyncio.sleep(self._retry_delay)
 
         self._failed_letters[letter_id] = data
-        logger.error("giving up letter %s after %d attempts; will retry on reconnect", letter_id, self._print_attempts)
+        logger.error("giving up letter %s after %d attempts; will retry when printer is ready", letter_id, self._print_attempts)
+
+    async def watch_printer(self, interval: float = PRINTER_WATCH_SECONDS) -> None:
+        """멈춘 편지가 있으면 interval마다 프린터를 확인하고, 준비되면 다시 인쇄한다.
+
+        맥이 잠들었다 깨어나거나 프린터를 다시 켰을 때 버튼을 누르지 않아도 바로 나오게 하기 위해서다.
+        """
+        while True:
+            await asyncio.sleep(interval)
+            if not self._failed_letters:
+                continue
+            try:
+                ready = await asyncio.to_thread(self._printer.is_ready)
+            except Exception:
+                logger.exception("cannot check printer")
+                continue
+            if ready:
+                logger.info("printer is ready again")
+                await self.retry_failed_letters()
 
     async def _render_and_print(self, data: dict[str, Any]) -> tuple[str | None, str | None]:
         """성공하면 (None, None), 실패하면 (오류 코드, 설명)"""
