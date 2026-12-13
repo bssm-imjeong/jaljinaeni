@@ -1,10 +1,11 @@
-import secrets
+import logging
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.admin import service
+from app.admin import service, token_store
 from app.admin.schemas import (
+    AdminTokenChangeRequest,
     DeviceErrorListResponse,
     DeviceErrorResponse,
     PrinterCommandRequest,
@@ -14,20 +15,46 @@ from app.admin.schemas import (
     SoundCommandResponse,
     SoundStatusResponse,
 )
-from app.core.config import settings
 from app.core.database import get_db
 from app.devices.connection_manager import connection_manager, printer_status, sound_status
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
 def require_admin_token(x_admin_token: str | None = Header(default=None)) -> None:
-    """관리자 API는 X-Admin-Token 헤더가 .env의 ADMIN_TOKEN과 같아야 쓸 수 있다."""
-    if not settings.ADMIN_TOKEN:
+    """관리자 API는 X-Admin-Token 헤더가 지금 관리자 토큰과 같아야 쓸 수 있다.
+
+    관리자 화면에서 바꾼 토큰(ADMIN_TOKEN_FILE)이 있으면 그것을, 없으면 .env의 ADMIN_TOKEN을 쓴다.
+    """
+    try:
+        configured = token_store.is_configured()
+    except (OSError, ValueError):
+        logger.exception("관리자 토큰 파일을 읽지 못했어요.")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="관리자 토큰 파일을 읽지 못했어요.")
+    if not configured:
         # 토큰을 정하지 않았으면 아무도 못 보게 막는다.
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="관리자 토큰이 설정되지 않았어요.")
-    if x_admin_token is None or not secrets.compare_digest(x_admin_token, settings.ADMIN_TOKEN):
+    if not token_store.verify(x_admin_token):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="관리자 토큰이 맞지 않아요.")
+
+
+@router.put(
+    "/token",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="관리자 토큰 바꾸기 (관리자)",
+    dependencies=[Depends(require_admin_token)],
+    responses={401: {"description": "지금 토큰이 없거나 틀림"}, 503: {"description": "관리자 토큰 미설정"}},
+)
+def change_admin_token(request: AdminTokenChangeRequest) -> Response:
+    """지금 토큰(X-Admin-Token)으로 확인한 뒤 새 토큰으로 바꾼다. 이전 토큰은 바로 못 쓴다."""
+    try:
+        token_store.change(request.new_token)
+    except OSError:
+        logger.exception("관리자 토큰을 저장하지 못했어요.")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="새 토큰을 저장하지 못했어요.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

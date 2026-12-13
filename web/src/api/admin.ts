@@ -19,6 +19,11 @@ export async function fetchDeviceErrors(adminToken: string, limit = 100): Promis
   return response.data.errors;
 }
 
+/** 관리자 토큰 바꾸기 (PUT /api/admin/token). 성공하면 이전 토큰은 바로 못 쓴다. */
+export async function changeAdminToken(adminToken: string, newToken: string): Promise<void> {
+  await apiClient.put('/api/admin/token', { new_token: newToken }, { headers: { 'X-Admin-Token': adminToken } });
+}
+
 /** 우체통이 마지막으로 알려 준 스피커 상태 */
 export interface DeviceSoundStatus {
   files: string[];

@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, LogOut, Printer, RefreshCw } from 'lucide-react';
+import { KeyRound, Loader2, LogOut, Printer, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { fetchDeviceErrors, type DeviceError } from '../api/admin';
 import { getErrorStatus } from '../api/client';
+import { AdminTokenChangeForm } from '../components/AdminTokenChangeForm';
 import { Button } from '../components/Button';
 
 // 탭을 닫으면 지워지도록 sessionStorage에 둔다.
@@ -18,7 +19,7 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   print_failed: '인쇄 실패',
 };
 
-/** /admin 관리자 페이지: 우체통 오류 목록. 서버 .env의 ADMIN_TOKEN을 알아야 볼 수 있다. */
+/** /admin 관리자 페이지: 우체통 오류 목록. 관리자 토큰(처음엔 서버 .env의 ADMIN_TOKEN)을 알아야 볼 수 있다. */
 export function AdminPage() {
   const [token, setToken] = useState(() => readStoredToken());
 
@@ -35,6 +36,10 @@ export function AdminPage() {
   return (
     <ErrorList
       token={token}
+      onTokenChanged={(newToken) => {
+        storeToken(newToken);
+        setToken(newToken);
+      }}
       onLogout={() => {
         storeToken(null);
         setToken('');
@@ -70,7 +75,15 @@ function TokenForm({ onSubmit }: { onSubmit: (token: string) => void }) {
   );
 }
 
-function ErrorList({ token, onLogout }: { token: string; onLogout: () => void }) {
+interface ErrorListProps {
+  token: string;
+  onTokenChanged: (newToken: string) => void;
+  onLogout: () => void;
+}
+
+function ErrorList({ token, onTokenChanged, onLogout }: ErrorListProps) {
+  const [isChangingToken, setIsChangingToken] = useState(false);
+  const [tokenChanged, setTokenChanged] = useState(false);
   const errorsQuery = useQuery({
     queryKey: ['admin', 'device-errors', token],
     queryFn: () => fetchDeviceErrors(token),
@@ -105,6 +118,18 @@ function ErrorList({ token, onLogout }: { token: string; onLogout: () => void })
           </button>
           <button
             type="button"
+            onClick={() => {
+              setIsChangingToken((value) => !value);
+              setTokenChanged(false);
+            }}
+            aria-expanded={isChangingToken}
+            className="flex items-center gap-1 rounded-field border-2 border-kraft bg-paper px-3 py-2 font-bold"
+          >
+            <KeyRound size={18} aria-hidden />
+            토큰 바꾸기
+          </button>
+          <button
+            type="button"
             onClick={onLogout}
             className="flex items-center gap-1 rounded-field border-2 border-kraft bg-paper px-3 py-2 font-bold"
           >
@@ -114,6 +139,19 @@ function ErrorList({ token, onLogout }: { token: string; onLogout: () => void })
         </div>
       </header>
 
+      {isChangingToken && (
+        <AdminTokenChangeForm
+          currentToken={token}
+          onChanged={(newToken) => {
+            setIsChangingToken(false);
+            setTokenChanged(true);
+            onTokenChanged(newToken);
+          }}
+          onCancel={() => setIsChangingToken(false)}
+        />
+      )}
+      {tokenChanged && <Notice tone="ok">관리자 토큰을 바꿨어요. 이제 새 토큰으로 들어와야 해요.</Notice>}
+
       {errorsQuery.isPending && (
         <p className="flex items-center gap-2 text-cocoa-soft">
           <Loader2 size={20} className="animate-spin" aria-hidden />
@@ -121,7 +159,7 @@ function ErrorList({ token, onLogout }: { token: string; onLogout: () => void })
         </p>
       )}
       {status === 401 && <Notice tone="error">관리자 토큰이 맞지 않아요. 나가기를 누르고 다시 넣어 주세요.</Notice>}
-      {status === 503 && <Notice tone="error">서버에 관리자 토큰(ADMIN_TOKEN)이 설정되지 않았어요.</Notice>}
+      {status === 503 && <Notice tone="error">서버에 관리자 토큰이 설정되지 않았거나 토큰 파일을 읽지 못했어요.</Notice>}
       {errorsQuery.isError && status !== 401 && status !== 503 && (
         <Notice tone="error">오류 목록을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.</Notice>
       )}

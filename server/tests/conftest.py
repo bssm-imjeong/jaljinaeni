@@ -9,6 +9,8 @@ os.environ["DATABASE_URL"] = f"sqlite:///{Path(_db_dir) / 'test.db'}"
 # 알림 검사는 테스트에서 직접 부른다. 백그라운드 검사가 끼어들지 않게 끈다.
 os.environ["ALERT_CHECK_SECONDS"] = "0"
 os.environ["ADMIN_TOKEN"] = "test-admin-token"
+# 관리자 화면에서 바꾼 토큰은 테스트마다 지우는 임시 파일에 둔다.
+os.environ["ADMIN_TOKEN_FILE"] = str(Path(_db_dir) / "admin_token.json")
 os.environ["SESSION_SECRET"] = "test-session-secret"
 os.environ["GOOGLE_CLIENT_ID"] = "test-client-id"
 # TestClient는 http://testserver라서 Secure 쿠키를 보내지 않는다.
@@ -28,6 +30,7 @@ from seed import seed  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def fresh_db():
+    Path(os.environ["ADMIN_TOKEN_FILE"]).unlink(missing_ok=True)
     Base.metadata.drop_all(bind=engine)
     init_db()
     seed()

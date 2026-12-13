@@ -71,3 +71,9 @@ class SoundStatusResponse(BaseModel):
     connected: bool
     # 우체통이 마지막으로 보낸 상태 (files, playing, current, volume, error, busy). 아직 없으면 null
     status: dict[str, Any] | None
+
+
+class AdminTokenChangeRequest(BaseModel):
+    """새 관리자 토큰. 추측하기 어렵게 16자 이상, 앞뒤 공백 없이."""
+
+    new_token: str = Field(min_length=16, max_length=200, pattern=r"^\S(.*\S)?$")
