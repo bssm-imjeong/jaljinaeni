@@ -83,6 +83,8 @@ class PrintLayoutCommandRequest(BaseModel):
     """인쇄 크기. receipt는 58mm 감열지 모양(A4에서는 13cm 폭), a4는 A4 한 장을 꽉 채운다."""
 
     layout: Literal["receipt", "a4"]
+    # 용지: a4(A4 낱장) / roll(A4 폭 롤지, 내용 길이만큼만). 없으면 우체통의 지금 용지 그대로
+    paper: Literal["a4", "roll"] | None = None
 
 
 class PrinterProblemResponse(BaseModel):

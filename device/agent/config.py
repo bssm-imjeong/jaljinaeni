@@ -89,6 +89,8 @@ class Config:
     device_token: str | None = None
     # 인쇄 크기: receipt(58mm 감열지 모양, 기본) / a4(A4 한 장 꽉 차게)
     print_layout: str = "receipt"
+    # 용지: a4(A4 낱장, 기본) / roll(A4 폭 롤지, 내용 길이만큼만)
+    print_paper: str = "a4"
 
     @property
     def device_ws_url(self) -> str:
@@ -102,13 +104,17 @@ def load_config() -> Config:
 
 def _apply_saved_print_layout(config: Config, path: Path = PRINT_LAYOUT_PATH) -> Config:
     """관리자 페이지에서 바꾼 인쇄 크기(print_layout.json)가 있으면 .env의 PRINT_LAYOUT보다 우선한다."""
-    from agent.printer_setup import load_print_layout
+    from agent.printer_setup import load_print_layout, load_print_paper
 
-    saved = load_print_layout(path)
-    if saved is None:
-        return config
-    logger.info("using saved print layout from %s (%s)", path, saved)
-    return replace(config, print_layout=saved)
+    saved_layout = load_print_layout(path)
+    saved_paper = load_print_paper(path)
+    if saved_layout is not None:
+        logger.info("using saved print layout from %s (%s)", path, saved_layout)
+        config = replace(config, print_layout=saved_layout)
+    if saved_paper is not None:
+        logger.info("using saved paper from %s (%s)", path, saved_paper)
+        config = replace(config, print_paper=saved_paper)
+    return config
 
 
 def _apply_saved_printer_settings(config: Config, path: Path = PRINTER_SETTINGS_PATH) -> Config:
@@ -159,7 +165,15 @@ def _load_env_config() -> Config:
         paper_sensor_active_low=_bool_env("PAPER_SENSOR_ACTIVE_LOW", default=True),
         device_token=_device_token(),
         print_layout=_print_layout(),
+        print_paper=_print_paper(),
     )
+
+
+def _print_paper() -> str:
+    paper = os.getenv("PRINT_PAPER", "").strip().lower() or "a4"
+    if paper not in ("a4", "roll"):
+        raise RuntimeError(f"PRINT_PAPER must be a4 or roll, got {paper!r}")
+    return paper
 
 
 def _print_layout() -> str:

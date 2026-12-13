@@ -67,6 +67,9 @@ export type PrinterCommand = { mode: 'cups'; host: string; queue: string } | { m
 /** 인쇄 크기: receipt = 58mm 감열지 모양(A4에서는 13cm 폭), a4 = A4 한 장 꽉 차게 */
 export type PrintLayout = 'receipt' | 'a4';
 
+/** 용지: a4 = A4 낱장, roll = A4 폭 롤지(내용 길이만큼만 쓴다) */
+export type PrintPaper = 'a4' | 'roll';
+
 /** 우체통이 마지막으로 알려 준 프린터 상태 */
 export interface DevicePrinterStatus {
   mode: 'cups' | 'file' | 'escpos';
@@ -74,6 +77,7 @@ export interface DevicePrinterStatus {
   queue: string | null;
   /** 예전 에이전트는 보내지 않는다 */
   layout?: PrintLayout;
+  paper?: PrintPaper;
   /** 마지막 설정 바꾸기가 성공했는지 */
   ok: boolean;
   /** 맥 631 포트에 닿는지. 맥 주소가 없으면 null */
@@ -102,10 +106,15 @@ export async function sendPrinterCommand(adminToken: string, deviceId: string, c
 }
 
 /** 인쇄 크기 바꾸기 (POST /api/admin/devices/{id}/print-layout). 다음 편지부터 바뀐다 */
-export async function sendPrintLayoutCommand(adminToken: string, deviceId: string, layout: PrintLayout): Promise<void> {
+export async function sendPrintLayoutCommand(
+  adminToken: string,
+  deviceId: string,
+  layout: PrintLayout,
+  paper?: PrintPaper,
+): Promise<void> {
   await apiClient.post(
     `/api/admin/devices/${encodeURIComponent(deviceId)}/print-layout`,
-    { layout },
+    paper ? { layout, paper } : { layout },
     { headers: { 'X-Admin-Token': adminToken } },
   );
 }

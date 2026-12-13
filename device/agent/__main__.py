@@ -35,6 +35,7 @@ def create_printer(config: Config) -> Printer:
             keep_dir=DEVICE_DIR / "out",
             host=config.printer_cups_host,
             options=parse_cups_options(config.printer_cups_options),
+            paper=config.print_paper,
         )
     return FilePrinter(DEVICE_DIR / "out")
 
@@ -68,6 +69,7 @@ async def main() -> None:
         layout=config.print_layout,
         set_layout=controller.set_print_layout,
         layout_path=PRINT_LAYOUT_PATH,
+        paper=config.print_paper,
     )
     sound = SoundPlayer()
     background_tasks: set[asyncio.Task[None]] = set()

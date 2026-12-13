@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from agent.printer import CupsPrinter, FilePrinter, Printer, host_reachable
+from agent.printer import DEFAULT_PAPER, PAPERS, CupsPrinter, FilePrinter, Printer, host_reachable
 from agent.render import DEFAULT_PRINT_LAYOUT, PRINT_LAYOUTS
 
 logger = logging.getLogger(__name__)
@@ -106,8 +106,7 @@ def load_printer_settings(path: Path) -> dict[str, Any] | None:
     return data
 
 
-def load_print_layout(path: Path) -> str | None:
-    """저장한 인쇄 크기. 없거나 깨졌으면 None (.env PRINT_LAYOUT을 쓴다)."""
+def _read_layout_file(path: Path) -> dict[str, Any] | None:
     if not path.exists():
         return None
     try:
@@ -115,11 +114,24 @@ def load_print_layout(path: Path) -> str | None:
     except (OSError, ValueError):
         logger.warning("cannot read %s; using .env print layout", path)
         return None
-    layout = data.get("layout") if isinstance(data, dict) else None
-    if layout not in PRINT_LAYOUTS:
+    return data if isinstance(data, dict) else None
+
+
+def load_print_layout(path: Path) -> str | None:
+    """저장한 인쇄 크기. 없거나 깨졌으면 None (.env PRINT_LAYOUT을 쓴다)."""
+    data = _read_layout_file(path)
+    layout = data.get("layout") if data else None
+    if data is not None and layout not in PRINT_LAYOUTS:
         logger.warning("%s has unknown layout; using .env print layout", path)
         return None
     return layout
+
+
+def load_print_paper(path: Path) -> str | None:
+    """저장한 용지(a4 / roll). 없으면 None (.env PRINT_PAPER를 쓴다)."""
+    data = _read_layout_file(path)
+    paper = data.get("paper") if data else None
+    return paper if paper in PAPERS else None
 
 
 def save_printer_settings(path: Path, settings: dict[str, Any]) -> None:
@@ -146,6 +158,7 @@ class PrinterSetup:
         layout: str = DEFAULT_PRINT_LAYOUT,
         set_layout: Callable[[str], None] | None = None,
         layout_path: Path | None = None,
+        paper: str = DEFAULT_PAPER,
     ) -> None:
         self._replace_printer = replace_printer
         self._settings_path = settings_path
@@ -163,6 +176,7 @@ class PrinterSetup:
         # 마지막으로 서버에 알린 reachable
         self._last_reachable: bool | None = None
         self._layout_path = layout_path
+        self.paper = paper
 
     @property
     def host(self) -> str | None:
@@ -197,13 +211,19 @@ class PrinterSetup:
         await send("printer_status", await self.status())
 
     async def handle_layout_command(self, data: dict[str, Any], send: SendEvent) -> None:
-        """관리자 print_layout_command. 다음 편지부터 바뀐 크기로 인쇄한다. 결과는 printer_status로 알린다."""
+        """관리자 print_layout_command {layout, paper?}. 다음 편지부터 바뀐 크기·용지로 인쇄한다.
+
+        paper가 없으면 지금 용지를 그대로 둔다. 결과는 printer_status로 알린다.
+        """
         layout = data.get("layout")
+        paper = data.get("paper") or self.paper
         try:
             if layout not in PRINT_LAYOUTS:
                 raise ValueError("인쇄 크기는 receipt 또는 a4예요")
+            if paper not in PAPERS:
+                raise ValueError("용지는 a4 또는 roll이에요")
             if self._layout_path is not None:
-                save_printer_settings(self._layout_path, {"layout": layout})
+                save_printer_settings(self._layout_path, {"layout": layout, "paper": paper})
         except (ValueError, OSError) as error:
             logger.error("print_layout_command failed: %s", error)
             self._ok = False
@@ -212,9 +232,14 @@ class PrinterSetup:
             if self._set_layout is not None:
                 self._set_layout(layout)
             self.layout = layout
+            if paper != self.paper:
+                self.paper = paper
+                # 맥 공유 프린터면 용지를 바꾼 프린터로 바꿔 끼운다. 그 밖은 다시 켤 때 적용된다.
+                if self.mode == "cups" and self._host:
+                    self._replace_printer(self._make_cups_printer(self._host))
             self._ok = True
             self._error = None
-            logger.info("print layout changed to %s", layout)
+            logger.info("print layout changed to %s (paper=%s)", layout, paper)
         await send("printer_status", await self.status())
 
     async def status(self) -> dict[str, Any]:
@@ -225,6 +250,7 @@ class PrinterSetup:
             "host": self._host,
             "queue": self._queue,
             "layout": self.layout,
+            "paper": self.paper,
             "ok": self._ok,
             "reachable": reachable,
             "error": self._error,
@@ -250,5 +276,7 @@ class PrinterSetup:
 
     def _make_cups_printer(self, host: str) -> CupsPrinter:
         if self._cups_options is None:
-            return CupsPrinter(CUPS_QUEUE_NAME, keep_dir=self._output_dir, host=host)
-        return CupsPrinter(CUPS_QUEUE_NAME, keep_dir=self._output_dir, host=host, options=self._cups_options)
+            return CupsPrinter(CUPS_QUEUE_NAME, keep_dir=self._output_dir, host=host, paper=self.paper)
+        return CupsPrinter(
+            CUPS_QUEUE_NAME, keep_dir=self._output_dir, host=host, options=self._cups_options, paper=self.paper
+        )

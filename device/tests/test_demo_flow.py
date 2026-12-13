@@ -253,3 +253,32 @@ def test_other_jobs_in_queue_do_not_block(monkeypatch):
     result = _cups(monkeypatch, OtherJob(pending_checks=0)).print_image(Image.new("1", (384, 100), 1))
 
     assert result.ok
+
+
+def test_roll_paper_page_is_as_long_as_the_letter(tmp_path):
+    from agent.printer import ROLL_MARGIN_PX, letter_to_roll_pages, roll_media_option, save_letter_pdf
+
+    short = Image.new("1", (384, 100), 1)
+    [page] = letter_to_roll_pages(short)
+    assert page.size == (A4_WIDTH_PX, 400 + ROLL_MARGIN_PX * 2)  # 4배로 키운 편지 + 위아래 여백
+
+    a4_letter = Image.new("1", (A4_WIDTH_PX, 1000), 1)
+    [page] = letter_to_roll_pages(a4_letter)
+    assert page.height == 1000 + ROLL_MARGIN_PX * 2
+
+    assert roll_media_option(1181) == "media=Custom.210x100mm"
+    pages, media = save_letter_pdf(short, tmp_path / "roll.pdf", "roll")
+    assert pages == 1 and media.startswith("media=Custom.210x")
+    assert save_letter_pdf(short, tmp_path / "a4.pdf", "a4") == (1, None)
+
+
+def test_roll_paper_replaces_a4_media_option(monkeypatch):
+    fake = FakeCups(pending_checks=0)
+    printer = _cups(monkeypatch, fake)
+    printer.paper = "roll"
+
+    assert printer.print_image(Image.new("1", (384, 100), 1)).ok
+    lp = next(cmd for cmd in fake.calls if cmd[0] == "lp")
+    options = [lp[index + 1] for index, value in enumerate(lp) if value == "-o"]
+    assert "media=A4" not in options and "fit-to-page" not in options
+    assert any(option.startswith("media=Custom.210x") for option in options)
