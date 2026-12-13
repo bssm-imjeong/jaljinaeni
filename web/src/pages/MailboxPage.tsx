@@ -7,6 +7,7 @@ import {
   DEFAULT_LOCAL_API_URL,
   joinQrUrl,
   letterImageUrl,
+  pickupQrUrl,
   type LastQuickReply,
   type LocalResident,
   type LocalStatus,
@@ -17,7 +18,7 @@ import {
 } from '../api/localDevice';
 import { MailboxIcon } from '../components/MailboxIcon';
 import { useDevice } from '../hooks/useDevice';
-import { useLocalStatus, useMailboxPress, type MailboxPress } from '../hooks/useLocalDevice';
+import { useLocalStatus, useMailboxPress, useStartPickup, type MailboxPress } from '../hooks/useLocalDevice';
 import { callName, ownerOfMailbox, withSubject } from '../lib/koreanText';
 import { clockFormat, dateWithWeekdayFormat, relativeDateTime, relativeDay } from '../lib/mailboxTime';
 
@@ -31,6 +32,8 @@ import { clockFormat, dateWithWeekdayFormat, relativeDateTime, relativeDay } fro
  * - D 종이가 다 떨어졌어요: 종이 넣었어요
  * - E 누가 보내세요?: 어르신이 2명 이상일 때 답장 버튼(화면·아케이드)을 누르면 이름 버튼이 뜬다.
  *   10초 안에 안 고르면 에이전트가 우체통 이름으로 보내고, 이 화면은 C로 넘어간다
+ * - 편지 받기 (공공장소 우체통, docs/SPEC.md F11): "편지 N통이 기다려요"와 [편지 받기].
+ *   누르면 받기 QR이 뜨고, 등록한 사람이 폰으로 확인하면 인쇄된다. 인쇄 전에는 보낸 사람과 내용을 보여주지 않는다
  * - 편지를 준비하지 못했어요: 편지를 이미지로 못 만들었을 때 (폰트 없음 등). 피그마에는 없는 화면이라 D 모양을 따른다
  * (F "누가 읽으셨어요?"는 아직 없다)
  *
@@ -43,6 +46,7 @@ export function MailboxPage() {
 
   const statusQuery = useLocalStatus(localApiUrl);
   const pressMutation = useMailboxPress(localApiUrl);
+  const pickupMutation = useStartPickup(localApiUrl);
   // 우체통 이름은 서버에서 가져온다. 못 가져와도 화면은 그대로 쓴다.
   const deviceQuery = useDevice(deviceId);
   const mailboxName = deviceQuery.data?.name ?? '우리 집 우체통';
@@ -185,6 +189,19 @@ export function MailboxPage() {
         }
       />
     );
+  } else if ((status.pickup_waiting_count ?? 0) > 0 || status.pickup_user_name) {
+    const pickupUrl = status.pickup_url ?? null;
+    screen = (
+      <PickupScreen
+        waitingCount={status.pickup_waiting_count ?? 0}
+        qrImageUrl={pickupUrl ? pickupQrUrl(localApiUrl, pickupUrl) : null}
+        expiresAt={status.pickup_expires_at ?? null}
+        userName={status.pickup_user_name ?? null}
+        isRequesting={pickupMutation.isPending}
+        requestFailed={pickupMutation.isError || pickupMutation.data === false}
+        onStart={() => pickupMutation.mutate()}
+      />
+    );
   } else {
     screen = (
       <IdleScreen
@@ -216,7 +233,12 @@ export function MailboxPage() {
 const NO_LETTER_NOTICE_MS = 3_000;
 
 function isIdle(status: LocalStatus): boolean {
-  return !status.print_failed && status.unread_letters.length === 0;
+  return (
+    !status.print_failed &&
+    status.unread_letters.length === 0 &&
+    !(status.pickup_waiting_count ?? 0) &&
+    !status.pickup_user_name
+  );
 }
 
 // ---- 위 막대: 시계와 연결 상태 ----
@@ -496,6 +518,84 @@ function ChooseSenderScreen({ pendingReply, residents, isPressing, onChoose }: C
       <p className="mt-5 text-center text-[24px] text-cocoa-soft">
         {secondsLeft > 0 ? `${secondsLeft}초 뒤에 그대로 보내요` : '보내는 중이에요'}
       </p>
+    </section>
+  );
+}
+
+// ---- 편지 받기 (공공장소 우체통) ----
+
+interface PickupScreenProps {
+  waitingCount: number;
+  /** 받기 QR 이미지. null이면 [편지 받기] 버튼을 보여준다 */
+  qrImageUrl: string | null;
+  expiresAt: string | null;
+  /** 확인된 사람 이름. 있으면 "○○님 편지를 인쇄해요" */
+  userName: string | null;
+  isRequesting: boolean;
+  /** 서버에 연결이 없거나 요청이 실패했다 */
+  requestFailed: boolean;
+  onStart: () => void;
+}
+
+function PickupScreen({ waitingCount, qrImageUrl, expiresAt, userName, isRequesting, requestFailed, onStart }: PickupScreenProps) {
+  const now = useNow(1_000);
+
+  if (userName) {
+    return (
+      <section role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 text-center">
+        <span className="flex size-32 items-center justify-center rounded-full bg-paper text-sage">
+          <ScrollText size={72} aria-hidden />
+        </span>
+        <h2 className="text-[48px] leading-tight font-extrabold break-keep">{userName}님 편지를 인쇄해요</h2>
+        <p className="text-[28px] text-cocoa-soft">종이가 나오면 꺼내 주세요</p>
+      </section>
+    );
+  }
+
+  const secondsLeft = expiresAt ? Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now.getTime()) / 1_000)) : 0;
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
+        <span className="flex size-28 items-center justify-center rounded-2xl bg-pink-soft">
+          <MailboxIcon size={64} />
+        </span>
+        <h2 className="text-[48px] leading-tight font-extrabold">편지 {waitingCount}통이 기다려요</h2>
+
+        {qrImageUrl && secondsLeft > 0 ? (
+          <div className="flex flex-col items-center">
+            <div className="rounded-2xl border-[3px] border-letter-pink bg-white p-3">
+              <img src={qrImageUrl} alt="편지 받기 QR" className="block size-[240px] [image-rendering:pixelated]" />
+            </div>
+            <p className="mt-5 text-[28px] leading-snug break-keep">휴대폰 카메라로 찍어 주세요</p>
+            <p className="mt-2 text-[24px] text-cocoa-soft">
+              {Math.floor(secondsLeft / 60)}분 {String(secondsLeft % 60).padStart(2, '0')}초 남았어요
+            </p>
+          </div>
+        ) : (
+          <p className="text-[28px] leading-[1.5] break-keep text-cocoa-soft">
+            우체통에 등록한 휴대폰으로
+            <br />
+            확인하면 인쇄돼요
+          </p>
+        )}
+      </div>
+
+      {requestFailed && (
+        <p role="alert" className="mb-4 text-center text-[26px] font-bold text-postbox-red">
+          인터넷이 연결되면 다시 눌러 주세요
+        </p>
+      )}
+      {!(qrImageUrl && secondsLeft > 0) && (
+        <button
+          type="button"
+          disabled={isRequesting}
+          onClick={onStart}
+          className="h-28 shrink-0 rounded-3xl bg-postbox-red text-[40px] font-extrabold text-paper transition-transform active:translate-y-1 disabled:opacity-60"
+        >
+          편지 받기
+        </button>
+      )}
     </section>
   );
 }

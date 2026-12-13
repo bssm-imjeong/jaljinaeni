@@ -63,6 +63,9 @@ PRESS_IGNORED = "ignored"  # 3초 안에 또 눌러서 무시했다
 PRESS_CHOOSING = "choosing"  # 어르신이 여럿이라 화면에서 누가 보내는지 고르는 중이다
 PRESS_NO_LETTER = "no_letter"  # 안 읽은 편지가 없어서 답장을 보내지 않았다 (docs/SPEC.md F4)
 
+# 받기 QR로 확인된 뒤 "○○님 편지를 인쇄해요"를 보여주는 시간(초)
+PICKUP_USER_SHOW_SECONDS = 30
+
 # "누가 보내세요?"를 기다리는 시간(초). 지나면 고르지 않은 채로 보낸다 (docs/SPEC.md)
 REPLY_CHOOSE_SECONDS = 10
 
@@ -76,6 +79,15 @@ ERROR_DETAIL_MAX_LENGTH = 500
 def _describe_error(error: Exception) -> str:
     """예외 이름과 메시지. 편지 본문은 넣지 않는다."""
     return f"{type(error).__name__}: {error}"[:ERROR_DETAIL_MAX_LENGTH]
+
+
+def _parse_utc(value: str) -> datetime:
+    """"2026-12-13T09:00:00Z" → aware datetime. 형식이 틀리면 아주 옛날(=만료)로 본다."""
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 def _utc_now_iso() -> str:
@@ -129,6 +141,13 @@ class MailboxController:
         self._failed_letters: OrderedDict[int, dict[str, Any]] = OrderedDict()
         # 이 우체통의 어르신 [{"id", "name"}] (서버 device_info). 받기 전에는 비어 있고, 그때는 묻지 않는다.
         self._residents: list[dict[str, Any]] = []
+        # 공공장소 우체통 (docs/SPEC.md F11). 서버에서 기다리는 편지 수, 받기 QR 주소·만료 시각(ISO, Z)
+        self._pickup_waiting_count = 0
+        self._pickup_url: str | None = None
+        self._pickup_expires_at: str | None = None
+        # 받기 QR로 확인된 사람 이름. 화면에 "○○님 편지를 인쇄해요"를 잠깐 띄운다
+        self._pickup_user_name: str | None = None
+        self._pickup_user_shown_until = 0.0
         self._reply_choose_seconds = reply_choose_seconds
         # 누가 보내는지 고르는 중인 답장 {"reply", "deadline"}. 없으면 None
         self._pending_reply: dict[str, Any] | None = None
@@ -152,7 +171,70 @@ class MailboxController:
             self._set_residents(data.get("residents"))
             self._restore_unread(data.get("unread_letters"))
             return
+        if event == "letters_waiting":
+            self._set_pickup_waiting_count(data.get("count"))
+            return
+        if event == "pickup_code":
+            self._set_pickup_code(data.get("url"), data.get("expires_at"))
+            return
+        if event == "pickup_ok":
+            self._pickup_url = None
+            self._pickup_expires_at = None
+            user_name = data.get("user_name")
+            self._pickup_user_name = user_name if isinstance(user_name, str) and user_name else None
+            self._pickup_user_shown_until = self._clock() + PICKUP_USER_SHOW_SECONDS
+            logger.info("pickup confirmed; letters will be printed")
+            return
         logger.warning("unknown server event %s", event)
+
+    # ---- 공공장소 우체통 (docs/SPEC.md F11) ----
+
+    def _set_pickup_waiting_count(self, count: Any) -> None:
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            logger.warning("letters_waiting with invalid count; ignored")
+            return
+        self._pickup_waiting_count = count
+        if count == 0:
+            # 받을 편지가 없으면 QR도 필요 없다.
+            self._pickup_url = None
+            self._pickup_expires_at = None
+        logger.info("%d letters waiting for pickup", count)
+
+    def _set_pickup_code(self, url: Any, expires_at: Any) -> None:
+        if not isinstance(url, str) or not url.startswith(("https://", "http://")) or not isinstance(expires_at, str):
+            logger.warning("pickup_code with invalid url or expires_at; ignored")
+            return
+        # 주소에 1회용 코드가 들어 있어서 로그에 남기지 않는다.
+        self._pickup_url = url
+        self._pickup_expires_at = expires_at
+        logger.info("pickup code received (expires %s)", expires_at)
+
+    async def start_pickup(self) -> bool:
+        """화면의 [편지 받기]. 서버에 받기 QR을 달라고 한다. 연결이 없으면 False (모아 두지 않는다)."""
+        return await self._send("pickup_start", {})
+
+    @property
+    def pickup_waiting_count(self) -> int:
+        return self._pickup_waiting_count
+
+    @property
+    def pickup_url(self) -> str | None:
+        """받기 QR 주소. 만료됐으면 None"""
+        if self._pickup_url is None or self._pickup_expires_at is None:
+            return None
+        if _parse_utc(self._pickup_expires_at) <= datetime.now(timezone.utc):
+            return None
+        return self._pickup_url
+
+    @property
+    def pickup_expires_at(self) -> str | None:
+        return self._pickup_expires_at if self.pickup_url is not None else None
+
+    @property
+    def pickup_user_name(self) -> str | None:
+        if self._pickup_user_name is None or self._clock() >= self._pickup_user_shown_until:
+            return None
+        return self._pickup_user_name
 
     def _set_residents(self, residents: Any) -> None:
         if not isinstance(residents, list):

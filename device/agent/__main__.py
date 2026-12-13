@@ -92,6 +92,7 @@ async def main() -> None:
         reconnect_max_delay=config.reconnect_max_delay,
         offline_buffer_size=config.offline_buffer_size,
         on_connected=lambda: printer_setup.send_status(connection.send),
+        device_token=config.device_token,
     )
     controller.attach_sender(connection.send)
 

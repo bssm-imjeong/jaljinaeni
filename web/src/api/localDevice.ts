@@ -63,6 +63,16 @@ export interface LocalStatus {
   residents?: LocalResident[];
   /** "누가 보내세요?"에서 고르는 중인 답장. 옛 에이전트는 이 값을 안 준다 */
   pending_reply?: PendingReply | null;
+  /**
+   * 공공장소 우체통 (docs/SPEC.md F11). 서버에서 본인 확인을 기다리는 편지 수.
+   * 내용과 보낸 사람은 인쇄 전에 오지 않는다. 옛 에이전트는 이 값들을 안 준다
+   */
+  pickup_waiting_count?: number;
+  /** 받기 QR 주소. 없거나 만료됐으면 null. 이미지는 pickupQrUrl() */
+  pickup_url?: string | null;
+  pickup_expires_at?: string | null;
+  /** 받기 QR로 확인된 사람 이름 (확인 뒤 잠깐) */
+  pickup_user_name?: string | null;
 }
 
 /** 스피커 소리 테스트 (/device/:deviceId/sound-test) */
@@ -83,6 +93,11 @@ export function letterImageUrl(baseURL: string, letterId: number): string {
 /** 가족 연결 QR 이미지(PNG) 주소 */
 export function joinQrUrl(baseURL: string): string {
   return `${baseURL.replace(/\/$/, '')}/join-qr`;
+}
+
+/** 받기 QR 이미지(PNG) 주소. 코드가 바뀌면 이미지도 바뀌게 주소를 붙인다 */
+export function pickupQrUrl(baseURL: string, pickupUrl: string): string {
+  return `${baseURL.replace(/\/$/, '')}/pickup-qr?v=${encodeURIComponent(pickupUrl.slice(-12))}`;
 }
 
 interface PressResponse {
@@ -110,6 +125,11 @@ export function createLocalApiClient(baseURL: string) {
     async pressRead(): Promise<PressResult> {
       const response = await client.post<PressResponse>('/read');
       return response.data.result;
+    },
+    /** 공공장소 우체통 [편지 받기]: 서버에 받기 QR을 달라고 한다. 연결이 없으면 false */
+    async startPickup(): Promise<boolean> {
+      const response = await client.post<{ requested: boolean }>('/pickup');
+      return response.data.requested;
     },
     /** "종이 넣었어요": 인쇄에 실패한 편지를 다시 인쇄한다 */
     async retryPrinter(): Promise<number> {

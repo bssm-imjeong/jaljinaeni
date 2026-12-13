@@ -83,6 +83,8 @@ class Config:
     paper_sensor_active_low: bool
     # 맥의 CUPS 큐 이름. 관리자 페이지에서 정했을 때만 안다 (printer.json)
     printer_cups_queue: str | None = None
+    # 장치 토큰 (docs/SPEC.md F8). 서버 접속 때 Authorization: Bearer 로 보낸다. 비우면 보내지 않는다
+    device_token: str | None = None
 
     @property
     def device_ws_url(self) -> str:
@@ -140,4 +142,14 @@ def _load_env_config() -> Config:
         flag_up_angle=_int_env("FLAG_UP_ANGLE", 90),
         flag_down_angle=_int_env("FLAG_DOWN_ANGLE", 0),
         paper_sensor_active_low=_bool_env("PAPER_SENSOR_ACTIVE_LOW", default=True),
+        device_token=_device_token(),
     )
+
+
+def _device_token() -> str | None:
+    token = os.getenv("DEVICE_TOKEN", "").strip()
+    if not token:
+        # 서버가 토큰을 검사하면(DEVICE_TOKEN_HASHES) 접속이 거절된다.
+        logger.warning("DEVICE_TOKEN is empty; connecting without device token")
+        return None
+    return token
