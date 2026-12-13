@@ -60,9 +60,10 @@ pg_dump -h DB주소 -U jaljinaeni -d jaljinaeni -F c -f backup-$(date +%Y%m%d-%H
 
 ```bash
 cd ~/jaljinaeni
-git pull origin main
-docker compose --profile tunnel up -d --build
+bash scripts/deploy.sh server
 ```
+
+고친 파일이 있으면 멈추고 무엇인지 보여 준다. 없으면 `git pull --ff-only origin main` → `docker compose --profile tunnel up -d --build` → `docker compose ps`와 `alembic current`까지 한다. 터널을 안 쓰면 `bash scripts/deploy.sh server --no-tunnel`.
 
 터널을 안 쓰면 `--profile tunnel`을 뺀다.
 API 컨테이너는 켜질 때 `alembic upgrade head`를 먼저 돌리므로 마이그레이션은 따로 안 해도 된다.
@@ -89,10 +90,10 @@ curl localhost/health
 
 ```bash
 cd ~/jaljinaeni
-git pull origin main
-sudo systemctl restart jaljinaeni
-journalctl -u jaljinaeni -f
+bash scripts/deploy.sh mailbox
 ```
+
+고친 파일이 있으면 멈춘다 (예: `device/scripts/setup_printer.sh`를 파이에서 고쳐 뒀을 때. 필요 없으면 `git checkout -- 그파일`). 없으면 pull → `device/requirements.txt`가 바뀌었으면 `pip install` → `sudo systemctl restart jaljinaeni` → 상태와 최근 로그 20줄을 보여 준다. 로그를 계속 보려면 `journalctl -u jaljinaeni -f`.
 
 - #46, #45는 새 파이썬 패키지가 없어서 `pip install`은 안 해도 된다.
 - 로그에 `device_info: 2 residents`가 보이면 서버에서 어르신 목록을 받은 것이다 (#45).
