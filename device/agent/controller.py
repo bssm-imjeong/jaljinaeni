@@ -140,6 +140,10 @@ class MailboxController:
     def printer_ok(self) -> bool:
         return self._printer.is_ready()
 
+    def replace_printer(self, printer: Printer) -> None:
+        """관리자 페이지에서 프린터를 바꿨다. 지금 인쇄 중인 편지는 이전 프린터로 끝나고, 다음 편지부터 새 프린터를 쓴다."""
+        self._printer = printer
+
     async def handle_server_event(self, event: str, data: dict[str, Any]) -> None:
         if event == "new_letter":
             await self._enqueue_letter(data)

@@ -7,13 +7,16 @@ from app.admin import service
 from app.admin.schemas import (
     DeviceErrorListResponse,
     DeviceErrorResponse,
+    PrinterCommandRequest,
+    PrinterCommandResponse,
+    PrinterStatusResponse,
     SoundCommandRequest,
     SoundCommandResponse,
     SoundStatusResponse,
 )
 from app.core.config import settings
 from app.core.database import get_db
-from app.devices.connection_manager import connection_manager, sound_status
+from app.devices.connection_manager import connection_manager, printer_status, sound_status
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -68,4 +71,32 @@ def get_sound_status(device_id: str) -> SoundStatusResponse:
     return SoundStatusResponse(
         connected=connection_manager.is_connected(device_id),
         status=sound_status.get(device_id),
+    )
+
+
+@router.post(
+    "/devices/{device_id}/printer",
+    response_model=PrinterCommandResponse,
+    summary="프린터 설정 바꾸기 (관리자)",
+    dependencies=[Depends(require_admin_token)],
+    responses={409: {"description": "우체통이 연결돼 있지 않음"}, 422: {"description": "host·queue 형식이 틀림"}},
+)
+async def send_printer_command(device_id: str, request: PrinterCommandRequest) -> PrinterCommandResponse:
+    """우체통에 printer_command 이벤트를 보낸다. 서버는 저장하지 않는다. 결과는 우체통이 printer_status로 알려 준다."""
+    sent = await connection_manager.send_event(device_id, "printer_command", request.model_dump(exclude_none=True))
+    if not sent:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="우체통이 서버에 연결돼 있지 않아요.")
+    return PrinterCommandResponse(sent=True)
+
+
+@router.get(
+    "/devices/{device_id}/printer",
+    response_model=PrinterStatusResponse,
+    summary="프린터 설정 상태 (관리자)",
+    dependencies=[Depends(require_admin_token)],
+)
+def get_printer_status(device_id: str) -> PrinterStatusResponse:
+    return PrinterStatusResponse(
+        connected=connection_manager.is_connected(device_id),
+        status=printer_status.get(device_id),
     )

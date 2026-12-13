@@ -52,3 +52,6 @@ connection_manager = ConnectionManager()
 
 # 스피커 소리 테스트: 우체통이 마지막으로 보낸 sound_status (메모리에만 둔다, 재시작하면 비움)
 sound_status: dict[str, dict[str, Any]] = {}
+
+# 프린터 설정 (관리자 /admin/printer): 우체통이 마지막으로 보낸 printer_status (메모리에만 둔다)
+printer_status: dict[str, dict[str, Any]] = {}

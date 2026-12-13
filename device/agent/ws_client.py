@@ -45,7 +45,10 @@ class ServerConnection:
         heartbeat_interval: float = 30,
         reconnect_max_delay: float = 30,
         offline_buffer_size: int = 10,
+        on_connected: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
+        # hello를 보낸 뒤 부른다 (프린터 상태 알리기 등)
+        self._on_connected = on_connected
         self._url = url
         self._on_event = on_event
         self._printer_ok = printer_ok
@@ -91,6 +94,11 @@ class ServerConnection:
             self.connected.set()
             logger.info("connected to %s", self._url)
             await self._flush_offline_buffer()
+            if self._on_connected is not None:
+                try:
+                    await self._on_connected()
+                except Exception:
+                    logger.exception("on_connected failed")
             heartbeat = asyncio.create_task(self._heartbeat_loop())
             try:
                 await self._receive_loop(websocket)
