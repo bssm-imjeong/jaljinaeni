@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     # 관리자 페이지(/admin)와 관리자 API에 쓰는 토큰. 비워 두면 관리자 API를 막는다.
     ADMIN_TOKEN: str = ""
     # 관리자 화면에서 바꾼 토큰의 해시를 저장하는 파일. 있으면 ADMIN_TOKEN보다 우선한다.
-    ADMIN_TOKEN_FILE: str = "data/admin_token.json"
+    ADMIN_TOKEN_FILE: str = "data/admin/admin_token.json"
 
     # 구글 로그인 (docs/SPEC.md F0). 구글 클라우드 콘솔에서 발급한 OAuth 클라이언트 ID
     GOOGLE_CLIENT_ID: str = ""

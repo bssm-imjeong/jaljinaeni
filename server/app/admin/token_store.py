@@ -2,6 +2,7 @@
 
 관리자 화면에서 토큰을 바꾸면 새 토큰의 sha256 해시만 ADMIN_TOKEN_FILE에 저장한다.
 파일이 있으면 .env의 ADMIN_TOKEN보다 우선한다. 파일을 지우면 다시 .env 값을 쓴다.
+루트 compose.yaml은 data/admin을 admin 볼륨으로 붙여 컨테이너를 다시 만들어도 남게 한다.
 """
 
 import hashlib
