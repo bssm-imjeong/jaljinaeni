@@ -29,7 +29,8 @@ import { clockFormat, dateWithWeekdayFormat, relativeDateTime, relativeDay } fro
  * - A 평소: 큰 시계, "새 편지가 없어요", 가족 연결 QR (에이전트에 JOIN_URL이 있을 때)
  * - B 편지 왔어요: 편지 내용, 다 읽었어요, 답장 버튼 3개
  * - C 답장 보냈어요: 10초 뒤 자동으로 처음 화면
- * - D 종이가 다 떨어졌어요: 종이 넣었어요
+ * - D 종이가 다 떨어졌어요: 종이 넣었어요. 실패 이유(print_error_code)가 paper_out일 때만 이 문구를 쓰고,
+ *   프린터 연결이 안 되거나(printer_offline) 그 밖의 인쇄 실패는 "프린터와 연결이 안 돼요" / "인쇄가 안 됐어요"로 바꿔 보여준다
  * - E 누가 보내세요?: 어르신이 2명 이상일 때 답장 버튼(화면·아케이드)을 누르면 이름 버튼이 뜬다.
  *   10초 안에 안 고르면 에이전트가 우체통 이름으로 보내고, 이 화면은 C로 넘어간다
  * - 편지 받기 (공공장소 우체통, docs/SPEC.md F11): "편지 N통이 기다려요"와 [편지 받기].
@@ -162,6 +163,7 @@ export function MailboxPage() {
   } else if (status.print_failed) {
     screen = (
       <PaperOutScreen
+        errorCode={status.print_error_code}
         waitingCount={Math.max(status.waiting_letter_count, 1)}
         isPressing={isPressing}
         onPaperLoaded={() => press({ kind: 'paper-loaded' })}
@@ -603,27 +605,53 @@ function PickupScreen({ waitingCount, qrImageUrl, expiresAt, userName, isRequest
 // ---- D 종이가 다 떨어졌어요 ----
 
 interface PaperOutScreenProps {
+  /** paper_out이면 "종이가 다 떨어졌어요", printer_offline이면 연결 안내, 그 밖은 일반 인쇄 실패 */
+  errorCode: string | null;
   waitingCount: number;
   isPressing: boolean;
   onPaperLoaded: () => void;
 }
 
-function PaperOutScreen({ waitingCount, isPressing, onPaperLoaded }: PaperOutScreenProps) {
+// 롤지는 남아 있는데 프린터(맥)에 연결이 안 될 때 "종이가 다 떨어졌어요"가 뜨면 헷갈린다.
+// 에이전트가 프린터가 다시 준비되면 알아서 다시 인쇄하므로, 종이 문제가 아니면 기다리면 된다고 알려 준다.
+const PRINT_PROBLEM_TEXT: Record<string, { title: string; body: [string, string]; hint: string; button: string }> = {
+  paper_out: {
+    title: '종이가 다 떨어졌어요',
+    body: ['새 종이를 넣고', '아래 버튼을 눌러 주세요'],
+    hint: '종이를 넣으면 바로 나와요',
+    button: '종이 넣었어요',
+  },
+  printer_offline: {
+    title: '프린터와 연결이 안 돼요',
+    body: ['프린터가 다시 연결되면', '저절로 나와요'],
+    hint: '기다리시면 돼요',
+    button: '다시 해 보기',
+  },
+  other: {
+    title: '인쇄가 안 됐어요',
+    body: ['잠시 뒤 다시 해 볼게요', '급하면 아래 버튼을 눌러 주세요'],
+    hint: '프린터가 준비되면 나와요',
+    button: '다시 해 보기',
+  },
+};
+
+function PaperOutScreen({ errorCode, waitingCount, isPressing, onPaperLoaded }: PaperOutScreenProps) {
+  const text = PRINT_PROBLEM_TEXT[errorCode ?? 'other'] ?? PRINT_PROBLEM_TEXT.other;
   return (
     <section role="alert" className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
         <span className="flex size-32 items-center justify-center rounded-full bg-paper text-postbox-red">
           <ScrollText size={72} aria-hidden />
         </span>
-        <h2 className="text-[44px] leading-tight font-extrabold">종이가 다 떨어졌어요</h2>
+        <h2 className="text-[44px] leading-tight font-extrabold">{text.title}</h2>
         <p className="text-[30px] leading-[1.5]">
-          새 종이를 넣고
+          {text.body[0]}
           <br />
-          아래 버튼을 눌러 주세요
+          {text.body[1]}
         </p>
         <div className="mt-4 w-full rounded-3xl border-2 border-thanks bg-thanks/25 px-6 py-6">
           <p className="text-[30px] font-extrabold">편지 {waitingCount}통이 기다리고 있어요</p>
-          <p className="mt-1 text-[24px] text-cocoa-soft">종이를 넣으면 바로 나와요</p>
+          <p className="mt-1 text-[24px] text-cocoa-soft">{text.hint}</p>
         </div>
       </div>
 
@@ -633,7 +661,7 @@ function PaperOutScreen({ waitingCount, isPressing, onPaperLoaded }: PaperOutScr
         onClick={onPaperLoaded}
         className="h-28 shrink-0 rounded-3xl bg-postbox-red text-[38px] font-extrabold text-paper transition-transform active:translate-y-1 disabled:opacity-60"
       >
-        종이 넣었어요
+        {text.button}
       </button>
     </section>
   );
