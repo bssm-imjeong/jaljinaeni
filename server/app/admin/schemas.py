@@ -97,3 +97,11 @@ class PrinterProblemResponse(BaseModel):
 
 class PrinterProblemListResponse(BaseModel):
     problems: list[PrinterProblemResponse]
+
+
+class AdminMeResponse(BaseModel):
+    """GET /api/admin/me: 어떻게 관리자로 들어왔는지"""
+
+    via: Literal["google", "token"]
+    # 구글 로그인일 때 그 이메일
+    email: str | None = None

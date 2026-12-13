@@ -1,15 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { KeyRound, Loader2, LogOut, Printer, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { fetchDeviceErrors, fetchPrinterProblems, type DeviceError, type PrinterProblem } from '../api/admin';
 import { getErrorStatus } from '../api/client';
+import { AdminGate } from '../components/AdminGate';
 import { AdminTokenChangeForm } from '../components/AdminTokenChangeForm';
-import { Button } from '../components/Button';
 
-// 탭을 닫으면 지워지도록 sessionStorage에 둔다.
-const TOKEN_STORAGE_KEY = 'jaljinaeni.adminToken';
 const REFRESH_MS = 30_000;
 
 const ERROR_CODE_LABELS: Record<string, string> = {
@@ -20,59 +18,12 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   printer_unreachable: '프린터(맥) 연결 끊김',
 };
 
-/** /admin 관리자 페이지: 우체통 오류 목록. 관리자 토큰(처음엔 서버 .env의 ADMIN_TOKEN)을 알아야 볼 수 있다. */
+/** /admin 관리자 페이지: 우체통 오류 목록. 관리자 구글 계정(ADMIN_EMAILS)이나 비상용 관리자 토큰이 있어야 본다. */
 export function AdminPage() {
-  const [token, setToken] = useState(() => readStoredToken());
-
-  if (!token) {
-    return (
-      <TokenForm
-        onSubmit={(value) => {
-          storeToken(value);
-          setToken(value);
-        }}
-      />
-    );
-  }
   return (
-    <ErrorList
-      token={token}
-      onTokenChanged={(newToken) => {
-        storeToken(newToken);
-        setToken(newToken);
-      }}
-      onLogout={() => {
-        storeToken(null);
-        setToken('');
-      }}
-    />
-  );
-}
-
-function TokenForm({ onSubmit }: { onSubmit: (token: string) => void }) {
-  const [value, setValue] = useState('');
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    if (value.trim()) onSubmit(value.trim());
-  };
-  return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-5">
-      <h1 className="font-display text-3xl">잘지내니 관리자</h1>
-      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-        <label htmlFor="admin-token" className="font-bold">
-          관리자 토큰
-        </label>
-        <input
-          id="admin-token"
-          type="password"
-          autoComplete="off"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          className="min-h-12 rounded-field border-2 border-kraft bg-paper px-4 outline-none focus:border-letter-pink"
-        />
-        <Button type="submit">들어가기</Button>
-      </form>
-    </main>
+    <AdminGate title="잘지내니 관리자">
+      {(auth) => <ErrorList token={auth.token} onTokenChanged={auth.setToken} onLogout={auth.logout} />}
+    </AdminGate>
   );
 }
 
@@ -170,7 +121,7 @@ function ErrorList({ token, onTokenChanged, onLogout }: ErrorListProps) {
           불러오는 중
         </p>
       )}
-      {status === 401 && <Notice tone="error">관리자 토큰이 맞지 않아요. 나가기를 누르고 다시 넣어 주세요.</Notice>}
+      {status === 401 && <Notice tone="error">관리자 권한이 없어요. 나가기를 누르고 다시 들어와 주세요.</Notice>}
       {status === 503 && <Notice tone="error">서버에 관리자 토큰이 설정되지 않았거나 토큰 파일을 읽지 못했어요.</Notice>}
       {errorsQuery.isError && status !== 401 && status !== 503 && (
         <Notice tone="error">오류 목록을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.</Notice>
@@ -261,20 +212,3 @@ const adminTimeFormat = new Intl.DateTimeFormat('ko-KR', {
   minute: '2-digit',
   second: '2-digit',
 });
-
-function readStoredToken(): string {
-  try {
-    return sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function storeToken(token: string | null) {
-  try {
-    if (token) sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
-    else sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-  } catch {
-    // 저장소를 못 쓰는 브라우저면 이번 화면에서만 쓴다.
-  }
-}

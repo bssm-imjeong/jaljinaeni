@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     ADMIN_TOKEN: str = ""
     # 관리자 화면에서 바꾼 토큰의 해시를 저장하는 파일. 있으면 ADMIN_TOKEN보다 우선한다.
     ADMIN_TOKEN_FILE: str = "data/admin/admin_token.json"
+    # 구글 로그인만으로 관리자 API를 쓸 수 있는 이메일 (쉼표 구분). 토큰은 비상용으로 남는다
+    ADMIN_EMAILS: str = ""
 
     # 구글 로그인 (docs/SPEC.md F0). 구글 클라우드 콘솔에서 발급한 OAuth 클라이언트 ID
     GOOGLE_CLIENT_ID: str = ""
@@ -67,6 +69,10 @@ class Settings(BaseSettings):
     PRINT_HOST_TOKEN_HASH: str = ""
     # 맥이 알려 준 주소로 맞출 우체통 (쉼표 구분)
     PRINT_HOST_DEVICES: str = "mailbox-a,mailbox-b"
+
+    @property
+    def admin_emails(self) -> set[str]:
+        return {email.strip().lower() for email in self.ADMIN_EMAILS.split(",") if email.strip()}
 
     @property
     def print_host_device_ids(self) -> set[str]:

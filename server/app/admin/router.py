@@ -1,10 +1,11 @@
 import logging
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.admin import service, token_store
 from app.admin.schemas import (
+    AdminMeResponse,
     AdminTokenChangeRequest,
     DeviceErrorListResponse,
     DeviceErrorResponse,
@@ -18,7 +19,10 @@ from app.admin.schemas import (
     SoundCommandResponse,
     SoundStatusResponse,
 )
+from app.auth.session import SESSION_COOKIE_NAME, read_session_user_id
+from app.core.config import settings
 from app.core.database import get_db
+from app.users.model import User
 from app.devices import printer_health
 from app.print_host import service as print_host_service
 from app.devices.connection_manager import connection_manager, printer_status, sound_status
@@ -28,8 +32,38 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
-def require_admin_token(x_admin_token: str | None = Header(default=None)) -> None:
-    """관리자 API는 X-Admin-Token 헤더가 지금 관리자 토큰과 같아야 쓸 수 있다.
+def _google_admin_email(session_token: str | None, db: Session) -> str | None:
+    """구글로 로그인한 사용자 이메일이 ADMIN_EMAILS에 있으면 그 이메일, 아니면 None."""
+    allowed = settings.admin_emails
+    if not allowed:
+        return None
+    user_id = read_session_user_id(session_token)
+    user = db.get(User, user_id) if user_id is not None else None
+    if user is None or user.email.strip().lower() not in allowed:
+        return None
+    return user.email
+
+
+def require_admin(
+    x_admin_token: str | None = Header(default=None),
+    session_token: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    db: Session = Depends(get_db),
+) -> AdminMeResponse:
+    """관리자 API는 ADMIN_EMAILS 구글 계정으로 로그인했거나, X-Admin-Token이 맞아야 쓸 수 있다.
+
+    토큰은 구글 로그인이 안 될 때 쓰는 비상용이다. 토큰을 보냈으면 토큰을 먼저 본다.
+    """
+    if not x_admin_token:
+        email = _google_admin_email(session_token, db)
+        if email is not None:
+            return AdminMeResponse(via="google", email=email)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="관리자로 로그인해 주세요.")
+    require_admin_token(x_admin_token)
+    return AdminMeResponse(via="token", email=None)
+
+
+def require_admin_token(x_admin_token: str | None) -> None:
+    """X-Admin-Token이 지금 관리자 토큰과 같아야 한다.
 
     관리자 화면에서 바꾼 토큰(ADMIN_TOKEN_FILE)이 있으면 그것을, 없으면 .env의 ADMIN_TOKEN을 쓴다.
     """
@@ -45,15 +79,28 @@ def require_admin_token(x_admin_token: str | None = Header(default=None)) -> Non
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="관리자 토큰이 맞지 않아요.")
 
 
+@router.get(
+    "/me",
+    response_model=AdminMeResponse,
+    summary="관리자로 들어와 있는지 (관리자)",
+    responses={401: {"description": "구글 관리자 로그인도, 맞는 토큰도 없음"}, 503: {"description": "토큰을 보냈는데 서버에 토큰이 없음"}},
+)
+def get_admin_me(admin: AdminMeResponse = Depends(require_admin)) -> AdminMeResponse:
+    return admin
+
+
 @router.put(
     "/token",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="관리자 토큰 바꾸기 (관리자)",
-    dependencies=[Depends(require_admin_token)],
-    responses={401: {"description": "지금 토큰이 없거나 틀림"}, 503: {"description": "관리자 토큰 미설정"}},
+    dependencies=[Depends(require_admin)],
+    responses={401: {"description": "관리자 아님"}, 503: {"description": "관리자 토큰 미설정"}},
 )
 def change_admin_token(request: AdminTokenChangeRequest) -> Response:
-    """지금 토큰(X-Admin-Token)으로 확인한 뒤 새 토큰으로 바꾼다. 이전 토큰은 바로 못 쓴다."""
+    """관리자(지금 토큰 또는 구글 관리자 로그인)를 확인한 뒤 새 토큰으로 바꾼다. 이전 토큰은 바로 못 쓴다.
+
+    토큰을 잊었으면 구글 관리자 로그인으로 새로 정하면 된다.
+    """
     try:
         token_store.change(request.new_token)
     except OSError:
@@ -66,7 +113,7 @@ def change_admin_token(request: AdminTokenChangeRequest) -> Response:
     "/device-errors",
     response_model=DeviceErrorListResponse,
     summary="우체통 오류 목록 (관리자)",
-    dependencies=[Depends(require_admin_token)],
+    dependencies=[Depends(require_admin)],
     responses={401: {"description": "토큰이 없거나 틀림"}, 503: {"description": "ADMIN_TOKEN 미설정"}},
 )
 def list_device_errors(
@@ -82,7 +129,7 @@ def list_device_errors(
     "/devices/{device_id}/sound",
     response_model=SoundCommandResponse,
     summary="스피커 소리 테스트 명령 보내기 (관리자)",
-    dependencies=[Depends(require_admin_token)],
+    dependencies=[Depends(require_admin)],
     responses={409: {"description": "우체통이 연결돼 있지 않음"}},
 )
 async def send_sound_command(device_id: str, request: SoundCommandRequest) -> SoundCommandResponse:
@@ -97,7 +144,7 @@ async def send_sound_command(device_id: str, request: SoundCommandRequest) -> So
     "/devices/{device_id}/sound",
     response_model=SoundStatusResponse,
     summary="스피커 소리 테스트 상태 (관리자)",
-    dependencies=[Depends(require_admin_token)],
+    dependencies=[Depends(require_admin)],
 )
 def get_sound_status(device_id: str) -> SoundStatusResponse:
     return SoundStatusResponse(
@@ -110,7 +157,7 @@ def get_sound_status(device_id: str) -> SoundStatusResponse:
     "/devices/{device_id}/printer",
     response_model=PrinterCommandResponse,
     summary="프린터 설정 바꾸기 (관리자)",
-    dependencies=[Depends(require_admin_token)],
+    dependencies=[Depends(require_admin)],
     responses={409: {"description": "우체통이 연결돼 있지 않음"}, 422: {"description": "host·queue 형식이 틀림"}},
 )
 async def send_printer_command(device_id: str, request: PrinterCommandRequest) -> PrinterCommandResponse:
@@ -125,7 +172,7 @@ async def send_printer_command(device_id: str, request: PrinterCommandRequest) -
     "/devices/{device_id}/printer",
     response_model=PrinterStatusResponse,
     summary="프린터 설정 상태 (관리자)",
-    dependencies=[Depends(require_admin_token)],
+    dependencies=[Depends(require_admin)],
 )
 def get_printer_status(device_id: str) -> PrinterStatusResponse:
     return PrinterStatusResponse(
@@ -138,7 +185,7 @@ def get_printer_status(device_id: str) -> PrinterStatusResponse:
     "/devices/{device_id}/print-layout",
     response_model=PrinterCommandResponse,
     summary="인쇄 크기 바꾸기 (관리자)",
-    dependencies=[Depends(require_admin_token)],
+    dependencies=[Depends(require_admin)],
     responses={409: {"description": "우체통이 연결돼 있지 않음"}, 422: {"description": "layout이 receipt·a4가 아님"}},
 )
 async def send_print_layout_command(device_id: str, request: PrintLayoutCommandRequest) -> PrinterCommandResponse:
@@ -155,7 +202,7 @@ async def send_print_layout_command(device_id: str, request: PrintLayoutCommandR
     "/printer-problems",
     response_model=PrinterProblemListResponse,
     summary="지금 안 되는 우체통 프린터 (관리자)",
-    dependencies=[Depends(require_admin_token)],
+    dependencies=[Depends(require_admin)],
 )
 def list_printer_problems() -> PrinterProblemListResponse:
     """맥 공유 프린터에 안 닿거나 설정이 실패한 우체통. 오래된 순서."""
@@ -172,7 +219,7 @@ def list_printer_problems() -> PrinterProblemListResponse:
 @router.get(
     "/print-host",
     summary="맥이 마지막으로 알려 준 프린터 주소 (관리자)",
-    dependencies=[Depends(require_admin_token)],
+    dependencies=[Depends(require_admin)],
 )
 def get_print_host() -> dict[str, object]:
     """`{"host", "queue", "reported_at"}` 또는 아직 없으면 `{"host": null}`"""

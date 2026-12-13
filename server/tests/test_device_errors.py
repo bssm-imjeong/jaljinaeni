@@ -79,7 +79,9 @@ def test_admin_list_requires_token(client):
 def test_admin_list_is_blocked_without_configured_token(client, monkeypatch):
     monkeypatch.setattr(settings, "ADMIN_TOKEN", "")
 
-    assert client.get("/api/admin/device-errors", headers={"X-Admin-Token": ""}).status_code == 503
+    # 토큰을 보냈는데 서버에 토큰이 없으면 503, 아무것도 안 보내면 401
+    assert client.get("/api/admin/device-errors", headers={"X-Admin-Token": "anything"}).status_code == 503
+    assert client.get("/api/admin/device-errors").status_code == 401
 
 
 def test_admin_list_returns_newest_first(client):
