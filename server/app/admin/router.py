@@ -142,7 +142,9 @@ def get_printer_status(device_id: str) -> PrinterStatusResponse:
 )
 async def send_print_layout_command(device_id: str, request: PrintLayoutCommandRequest) -> PrinterCommandResponse:
     """우체통에 print_layout_command 이벤트를 보낸다. 결과는 우체통이 printer_status(layout)로 알려 준다."""
-    sent = await connection_manager.send_event(device_id, "print_layout_command", request.model_dump())
+    sent = await connection_manager.send_event(
+        device_id, "print_layout_command", request.model_dump(exclude_none=True)
+    )
     if not sent:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="우체통이 서버에 연결돼 있지 않아요.")
     return PrinterCommandResponse(sent=True)

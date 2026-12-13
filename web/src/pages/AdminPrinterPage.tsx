@@ -9,6 +9,7 @@ import {
   sendPrinterCommand,
   type DevicePrinterStatus,
   type PrintLayout,
+  type PrintPaper,
   type PrinterCommand,
 } from '../api/admin';
 import { Button } from '../components/Button';
@@ -26,6 +27,11 @@ type PrinterMode = PrinterCommand['mode'];
 const PRINT_LAYOUT_OPTIONS: { value: PrintLayout; label: string; description: string }[] = [
   { value: 'a4', label: 'A4 꽉 차게', description: '글자를 한 장에 들어가는 가장 크게' },
   { value: 'receipt', label: '영수증 모양', description: '58mm 감열지 디자인 (A4에서는 13cm 폭)' },
+];
+
+const PAPER_OPTIONS: { value: PrintPaper; label: string; description: string }[] = [
+  { value: 'roll', label: '롤지', description: '편지 길이만큼만 써요 (A4 폭)' },
+  { value: 'a4', label: 'A4 낱장', description: '짧은 편지도 A4 한 장 길이' },
 ];
 
 interface PrinterForm {
@@ -59,9 +65,9 @@ export function AdminPrinterPage() {
     setForms((current) => ({ ...current, [deviceId]: { ...current[deviceId], ...change } }));
   }
 
-  async function applyLayout(deviceId: string, layout: PrintLayout) {
+  async function applyLayout(deviceId: string, layout: PrintLayout, paper?: PrintPaper) {
     try {
-      await sendPrintLayoutCommand(token, deviceId, layout);
+      await sendPrintLayoutCommand(token, deviceId, layout, paper);
       setMessages((current) => ({ ...current, [deviceId]: '인쇄 크기를 보냈어요. 다음 편지부터 바뀌어요' }));
       setTimeout(() => queryClient.invalidateQueries({ queryKey: ['admin', 'printer'] }), 1_000);
     } catch (error) {
@@ -139,7 +145,7 @@ export function AdminPrinterPage() {
           message={messages[deviceId] ?? ''}
           onChange={(change) => updateForm(deviceId, change)}
           onApply={() => apply(deviceId)}
-          onLayout={(layout) => applyLayout(deviceId, layout)}
+          onLayout={(layout, paper) => applyLayout(deviceId, layout, paper)}
         />
       ))}
     </main>
@@ -153,7 +159,7 @@ interface DevicePrinterRowProps {
   message: string;
   onChange: (change: Partial<PrinterForm>) => void;
   onApply: () => void;
-  onLayout: (layout: PrintLayout) => void;
+  onLayout: (layout: PrintLayout, paper?: PrintPaper) => void;
 }
 
 function DevicePrinterRow({ token, deviceId, form, message, onChange, onApply, onLayout }: DevicePrinterRowProps) {
@@ -237,6 +243,31 @@ function DevicePrinterRow({ token, deviceId, form, message, onChange, onApply, o
         </div>
       </fieldset>
 
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-sm font-bold">용지 (누르면 바로 적용)</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {PAPER_OPTIONS.map((option) => {
+            const selected = printer?.paper === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                disabled={!connected}
+                aria-pressed={selected}
+                onClick={() => onLayout(printer?.layout ?? 'a4', option.value)}
+                className={`flex min-h-12 flex-col items-start rounded-field border-2 px-3 py-2 text-left disabled:opacity-50 ${selected ? 'border-postbox-red bg-cream' : 'border-kraft bg-paper'}`}
+              >
+                <span className="font-bold">
+                  {selected ? '✓ ' : ''}
+                  {option.label}
+                </span>
+                <span className="text-xs text-cocoa-soft">{option.description}</span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
       <PrinterResult printer={printer} />
       {message && <p className="text-sm text-cocoa-soft">{message}</p>}
     </section>
@@ -247,6 +278,7 @@ function PrinterResult({ printer }: { printer: DevicePrinterStatus | null }) {
   if (!printer) return <p className="text-sm text-cocoa-soft">아직 우체통이 알려 준 프린터 상태가 없어요</p>;
   const where = printer.mode === 'cups' ? `맥 ${printer.host ?? '?'} / ${printer.queue ?? '?'}` : printer.mode;
   const layout = printer.layout === 'a4' ? 'A4 꽉 차게' : printer.layout === 'receipt' ? '영수증 모양' : '알 수 없음';
+  const paper = printer.paper === 'roll' ? '롤지' : printer.paper === 'a4' ? 'A4 낱장' : '용지 알 수 없음';
   let result: string;
   if (!printer.ok) result = `❌ 적용 실패: ${printer.error ?? '알 수 없음'}`;
   else if (printer.reachable === false) result = '❌ 맥에 연결 안 됨 (631)';
@@ -256,7 +288,7 @@ function PrinterResult({ printer }: { printer: DevicePrinterStatus | null }) {
     <p className="text-base">
       <span className="font-bold">{result}</span>
       <span className="ml-2 text-sm text-cocoa-soft">
-        지금: {where} · {layout} · {new Date(printer.updated_at).toLocaleTimeString('ko-KR')}
+        지금: {where} · {layout} · {paper} · {new Date(printer.updated_at).toLocaleTimeString('ko-KR')}
       </span>
     </p>
   );

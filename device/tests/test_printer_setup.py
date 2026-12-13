@@ -7,7 +7,7 @@ import pytest
 
 from agent.config import _apply_saved_print_layout, _apply_saved_printer_settings, load_config
 from agent.printer import CupsPrinter, FilePrinter
-from agent.printer_setup import PrinterSetup, load_print_layout, lpadmin_args, load_printer_settings
+from agent.printer_setup import PrinterSetup, load_print_layout, load_print_paper, lpadmin_args, load_printer_settings
 
 
 class FakeRun:
@@ -221,3 +221,38 @@ async def test_reachability_change_sends_status_once(tmp_path):
 
     assert len(sent.events) == 2
     assert sent.events[-1][1]["reachable"] is False
+
+
+async def test_paper_command_swaps_cups_printer_and_saves(tmp_path):
+    replaced = []
+    setup = PrinterSetup(
+        replace_printer=replaced.append,
+        settings_path=tmp_path / "printer.json",
+        output_dir=tmp_path / "out",
+        mode="cups",
+        host="10.0.0.2",
+        queue="Q",
+        reachable=lambda host: True,
+        layout_path=tmp_path / "print_layout.json",
+    )
+    sent = Sent()
+
+    await setup.handle_layout_command({"layout": "a4", "paper": "roll"}, sent)
+
+    assert isinstance(replaced[-1], CupsPrinter) and replaced[-1].paper == "roll"
+    assert load_print_paper(tmp_path / "print_layout.json") == "roll"
+    assert sent.events[-1][1]["paper"] == "roll"
+
+    # paper 없이 크기만 바꾸면 용지는 그대로
+    await setup.handle_layout_command({"layout": "receipt"}, sent)
+    assert setup.paper == "roll" and len(replaced) == 1
+
+
+async def test_bad_paper_is_rejected(tmp_path):
+    setup, _ = _layout_setup(tmp_path)
+    sent = Sent()
+
+    await setup.handle_layout_command({"layout": "a4", "paper": "letter"}, sent)
+
+    assert sent.events[-1][1]["ok"] is False
+    assert setup.paper == "a4"

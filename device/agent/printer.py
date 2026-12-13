@@ -171,6 +171,50 @@ def save_a4_pdf(image: Image.Image, path: Path) -> int:
     return len(pages)
 
 
+# 용지: a4(A4 낱장, 짧은 편지도 한 장 길이) / roll(A4 폭 롤지, 내용 길이만큼만 쓴다)
+PAPER_SHEET = "a4"
+PAPER_ROLL = "roll"
+PAPERS = (PAPER_SHEET, PAPER_ROLL)
+DEFAULT_PAPER = PAPER_SHEET
+ROLL_MARGIN_PX = 118  # 위아래 약 1cm
+# 맥 드라이버가 받는 사용자 지정 용지 최대 길이(4251pt ≈ 1499mm)보다 조금 짧게
+ROLL_MAX_HEIGHT_PX = round(1490 / 25.4 * A4_DPI)
+A4_WIDTH_MM = 210
+
+
+def letter_to_roll_pages(image: Image.Image, scale: int = A4_SCALE) -> list[Image.Image]:
+    """편지 이미지를 A4 폭 롤지 쪽으로 만든다. 길이는 내용 + 위아래 여백. 아주 길면 같은 길이로 나눈다."""
+    gray = image.convert("L")
+    big = gray if gray.width == A4_WIDTH_PX else gray.resize(
+        (gray.width * scale, gray.height * scale), Image.Resampling.NEAREST
+    )
+    usable_height = ROLL_MAX_HEIGHT_PX - ROLL_MARGIN_PX * 2
+    # 여러 쪽이면 용지 길이(media)를 하나로 맞춰야 해서 모든 쪽을 같은 길이로 만든다.
+    page_height = min(big.height, usable_height) + ROLL_MARGIN_PX * 2
+    pages: list[Image.Image] = []
+    for top in range(0, big.height, usable_height):
+        part = big.crop((0, top, big.width, min(top + usable_height, big.height)))
+        page = Image.new("L", (A4_WIDTH_PX, page_height), 255)
+        page.paste(part, ((A4_WIDTH_PX - part.width) // 2, ROLL_MARGIN_PX))
+        pages.append(page)
+    return pages
+
+
+def roll_media_option(page_height_px: int) -> str:
+    """롤지 한 쪽 길이에 맞춘 CUPS 사용자 지정 용지. 예) media=Custom.210x95mm"""
+    height_mm = -(-page_height_px * 254 // (A4_DPI * 10))  # 올림
+    return f"media=Custom.{A4_WIDTH_MM}x{height_mm}mm"
+
+
+def save_letter_pdf(image: Image.Image, path: Path, paper: str = DEFAULT_PAPER) -> tuple[int, str | None]:
+    """용지에 맞춰 PDF로 저장한다. (쪽수, 롤지면 media 옵션 / 낱장이면 None)"""
+    if paper != PAPER_ROLL:
+        return save_a4_pdf(image, path), None
+    pages = letter_to_roll_pages(image)
+    pages[0].save(path, "PDF", resolution=A4_DPI, save_all=True, append_images=pages[1:])
+    return len(pages), roll_media_option(pages[0].height)
+
+
 CUPS_PORT = 631
 HOST_CHECK_TIMEOUT = 2.0
 # lp가 돌려준 작업이 실제로 끝날 때까지 기다리는 최대 시간(초)과 확인 간격.
@@ -211,6 +255,7 @@ class CupsPrinter:
         keep_dir: Path | None = None,
         host: str | None = None,
         options: tuple[str, ...] = DEFAULT_CUPS_OPTIONS,
+        paper: str = DEFAULT_PAPER,
         job_timeout: float = CUPS_JOB_TIMEOUT_SECONDS,
         job_poll: float = CUPS_JOB_POLL_SECONDS,
         sleep: Callable[[float], None] = time.sleep,
@@ -220,6 +265,7 @@ class CupsPrinter:
         self._keep_dir = keep_dir  # 보낸 PDF를 남겨 둘 폴더 (확인용)
         self._host = host  # 프린터를 공유하는 컴퓨터 (비우면 확인 안 함)
         self._options = options
+        self.paper = paper if paper in PAPERS else DEFAULT_PAPER
         self._job_timeout = job_timeout
         self._job_poll = job_poll
         self._sleep = sleep
@@ -227,11 +273,16 @@ class CupsPrinter:
         # 맥에 닿는지 마지막으로 본 결과. 바뀔 때만 로그를 남긴다 (화면이 몇 초마다 물어봐서 로그가 넘친다)
         self._host_was_reachable: bool | None = None
 
-    def _lp_command(self, path: Path) -> list[str]:
+    def _lp_command(self, path: Path, media: str | None = None) -> list[str]:
+        """media가 있으면(롤지) 용지 크기 옵션(media=, fit-to-page)을 그것으로 바꾼다."""
         cmd = ["lp"]
         if self._printer_name:
             cmd += ["-d", self._printer_name]
-        for option in self._options:
+        options = self._options
+        if media is not None:
+            size_options = ("media=", "fit-to-page")
+            options = (*(option for option in options if not option.startswith(size_options)), media)
+        for option in options:
             cmd += ["-o", option]
         return [*cmd, str(path)]
 
@@ -265,12 +316,12 @@ class CupsPrinter:
             return PrintResult.failure("printer_offline")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / f"letter_{datetime.now():%Y%m%d_%H%M%S}.pdf"
-            pages = save_a4_pdf(image, path)
+            pages, media = save_letter_pdf(image, path, self.paper)
             if self._keep_dir:
                 self._keep_dir.mkdir(parents=True, exist_ok=True)
                 shutil.copy(path, self._keep_dir / path.name)
             try:
-                done = subprocess.run(self._lp_command(path), capture_output=True, text=True, timeout=30)
+                done = subprocess.run(self._lp_command(path, media), capture_output=True, text=True, timeout=30)
             except (OSError, subprocess.TimeoutExpired) as error:
                 logger.error("lp failed: %s", error)
                 return PrintResult.failure("printer_offline")

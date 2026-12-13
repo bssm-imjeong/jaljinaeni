@@ -96,3 +96,21 @@ def test_connected_device_receives_print_layout_command(client):
 
     assert response.json() == {"sent": True}
     assert message == {"event": "print_layout_command", "data": {"layout": "a4"}}
+
+
+def test_print_layout_command_carries_paper(client):
+    with client.websocket_connect("/ws/device/mailbox-a") as websocket:
+        client.post(
+            "/api/admin/devices/mailbox-a/print-layout", json={"layout": "a4", "paper": "roll"}, headers=ADMIN
+        )
+        message = websocket.receive_json()
+
+    assert message == {"event": "print_layout_command", "data": {"layout": "a4", "paper": "roll"}}
+
+
+def test_bad_paper_is_rejected(client):
+    response = client.post(
+        "/api/admin/devices/mailbox-a/print-layout", json={"layout": "a4", "paper": "letter"}, headers=ADMIN
+    )
+
+    assert response.status_code == 422
