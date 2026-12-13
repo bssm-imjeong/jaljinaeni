@@ -204,3 +204,49 @@ async def test_render_recovers_after_retry_button(running, monkeypatch):
     assert controller.print_error_code is None
     assert controller.gave_up_letter_count == 0
     assert sender.sent[-1] == ("printed", {"letter_id": 6})
+
+
+class SleepyPrinter(FakePrinter):
+    """맥이 잠든 동안은 printer_offline, 깨어나면 성공"""
+
+    def __init__(self):
+        super().__init__()
+        self.awake = False
+
+    def is_ready(self):
+        return self.awake
+
+    def print_image(self, image):
+        if not self.awake:
+            return PrintResult.failure("printer_offline")
+        return super().print_image(image)
+
+
+async def test_failed_letter_prints_by_itself_when_printer_comes_back(running):
+    printer, sender = SleepyPrinter(), Recorder()
+    controller = MailboxController(printer, retry_delay=0)
+    controller.attach_sender(sender)
+    await running(controller)
+    watcher = asyncio.create_task(controller.watch_printer(interval=0.01))
+    try:
+        await controller.handle_server_event(
+            "new_letter",
+            {"id": 7, "type": "text", "sender_name": "도윤", "content": "안녕", "created_at": "2026-11-18T09:30:00Z"},
+        )
+        await _drain(controller)
+        assert controller.gave_up_letter_count == 1
+        await asyncio.sleep(0.05)
+        assert printer.printed == []  # 잠든 동안은 다시 넣지 않는다
+
+        printer.awake = True
+        for _ in range(100):
+            if printer.printed:
+                break
+            await asyncio.sleep(0.01)
+        await _drain(controller)
+    finally:
+        watcher.cancel()
+
+    assert len(printer.printed) == 1
+    assert controller.gave_up_letter_count == 0
+    assert ("printed", {"letter_id": 7}) in sender.sent

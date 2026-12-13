@@ -125,6 +125,7 @@ async def main() -> None:
     await asyncio.gather(
         connection.run_forever(),
         controller.run_print_worker(),
+        controller.watch_printer(),
         local_api_server.serve(),
     )
 
