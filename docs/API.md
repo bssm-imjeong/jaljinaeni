@@ -410,6 +410,29 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 - `handwritten_letter` (우체통 → 서버) 추가: `{ "image": "<PNG base64>", "width": 600, "height": 1024, "resident": "할머니" }`. 최대 500KB. 넘거나 PNG가 아니면 저장하지 않고 로그만 남긴다 (이미지 내용은 로그에 넣지 않는다).
 - `quick_reply`: 짝 우체통 대신 그 우체통에 등록한 가족 웹 편지함에 남긴다 (짝 우체통이 연결돼 있으면 거기서도 인쇄).
 
+### 공유 프린터 맥 주소 바꾸기 (SPEC F10, 아직 구현 전)
+
+집과 학교에서 맥 IP가 달라지므로, 파이에 다시 접속하지 않고 관리자 페이지에서 공유 프린터 주소만 바꾼다. 소리 테스트(`sound_command` → `sound_status`)와 같은 방식이고 DB는 바꾸지 않는다.
+
+| 메서드 | 경로 | 설명 | 권한 |
+|---|---|---|---|
+| POST | `/api/admin/devices/{id}/printer` | 본문 `{ "host": "192.168.0.12" }`. 우체통에 `printer_config`를 보낸다. 연결 안 돼 있으면 `409` | 관리자 |
+| GET | `/api/admin/devices/{id}/printer` | `{ "connected": true, "status": <마지막 printer_status 또는 null> }` | 관리자 |
+
+- `host`: IPv4 또는 `.local`로 끝나는 이름만 받는다. 아니면 `422`
+- 같은 맥을 쓰는 우체통이 여러 대면 우체통마다 보낸다.
+
+| 이벤트 | 방향 | data | 설명 |
+|---|---|---|---|
+| `printer_config` | 서버 → 우체통 | `{ "host": "192.168.0.12" }` | 공유 프린터 맥 주소를 바꾼다 |
+| `printer_status` | 우체통 → 서버 | `{ "host": "192.168.0.12", "reachable": true, "error": null }` | 바꾼 결과. `reachable`은 맥 631 포트에 닿는지. 서버는 우체통별 마지막 값만 메모리에 둔다 |
+
+우체통 동작 (`PRINTER_CUPS_HOST`를 쓰는 우체통만. 아니면 `error: "not_shared_printer"`로 답한다):
+
+1. `lpadmin -p {PRINTER_CUPS_NAME} -v ipp://{host}:631/printers/{맥 큐 이름}`로 큐 주소를 바꾼다. `setup_printer.sh`가 파이 계정을 `lpadmin` 그룹에 넣어서 sudo 없이 된다. 맥 큐 이름은 `.env`의 `PRINTER_CUPS_REMOTE_QUEUE`(setup 스크립트가 같이 쓴다)
+2. `.env`의 `PRINTER_CUPS_HOST`를 바꿔서 재부팅해도 유지한다. 실행 중인 `CupsPrinter`의 host도 바로 바꾼다.
+3. 맥 631 포트를 확인해 `printer_status`로 답한다. `lpadmin`이 실패하면 `error`에 이유를 넣고 `.env`는 안 바꾼다.
+
 ### 여러 어르신 (SPEC resident, F1·F3·F4·F6)
 
 `residents` 테이블, `GET /api/devices/{device_id}`의 `residents`, `device_info`, `quick_reply`의 `resident_id`는 구현했다 (위 이벤트 목록). 아래 나머지는 아직 구현 전이다.

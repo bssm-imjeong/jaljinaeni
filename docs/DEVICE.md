@@ -256,6 +256,8 @@ mDNS(avahi) 설치, 큐 `mac_a4` 등록(`-m raw`, `printer-error-policy=retry-jo
 파이의 `lp`는 맥이 꺼져 있어도 파이 대기열에 넣고 성공을 돌려준다. 그래서 `PRINTER_CUPS_HOST`가 있으면 인쇄 전에 맥 631 포트를 확인하고, 안 닿으면 `printer_offline`으로 실패 처리한다(편지는 `printed`가 안 가서 나중에 다시 온다).
 맥은 켜져 있는데 프린터만 빠져 있으면 맥 대기열에 쌓였다가 다시 꽂으면 나온다.
 
+장소가 바뀌어 맥 IP가 달라지면 관리자 페이지에서 프린터 맥 주소를 바꾼다 (`printer_config`, 아직 구현 전. [API.md](API.md) "공유 프린터 맥 주소 바꾸기"). 그 전까지는 setup 스크립트를 새 IP로 다시 돌린다. 맥 IP는 맥에서 `ipconfig getifaddr en0`.
+
 `MOCK_HARDWARE=1`이면 아케이드 버튼·LED(GPIO) 없이 로그만 찍는다 (노트북). 인쇄는 `PRINTER_MODE`가 따로 정한다.
 
 ### 버튼·LED·안내음 (`agent/hardware.py`)
