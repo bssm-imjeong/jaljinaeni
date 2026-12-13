@@ -8,6 +8,8 @@ from app.admin.schemas import (
     AdminTokenChangeRequest,
     DeviceErrorListResponse,
     DeviceErrorResponse,
+    PrinterProblemListResponse,
+    PrinterProblemResponse,
     PrintLayoutCommandRequest,
     PrinterCommandRequest,
     PrinterCommandResponse,
@@ -17,6 +19,7 @@ from app.admin.schemas import (
     SoundStatusResponse,
 )
 from app.core.database import get_db
+from app.devices import printer_health
 from app.devices.connection_manager import connection_manager, printer_status, sound_status
 
 logger = logging.getLogger(__name__)
@@ -143,3 +146,21 @@ async def send_print_layout_command(device_id: str, request: PrintLayoutCommandR
     if not sent:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="우체통이 서버에 연결돼 있지 않아요.")
     return PrinterCommandResponse(sent=True)
+
+
+@router.get(
+    "/printer-problems",
+    response_model=PrinterProblemListResponse,
+    summary="지금 안 되는 우체통 프린터 (관리자)",
+    dependencies=[Depends(require_admin_token)],
+)
+def list_printer_problems() -> PrinterProblemListResponse:
+    """맥 공유 프린터에 안 닿거나 설정이 실패한 우체통. 오래된 순서."""
+    return PrinterProblemListResponse(
+        problems=[
+            PrinterProblemResponse(
+                device_id=problem.device_id, since=problem.since, host=problem.host, error=problem.error
+            )
+            for problem in printer_health.list_problems()
+        ]
+    )

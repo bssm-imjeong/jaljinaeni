@@ -16,6 +16,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from app.admin import service as admin_service
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.devices import printer_health
 from app.devices import service as device_service
 from app.devices.connection_manager import connection_manager, printer_status, sound_status
 from app.letters import delivery
@@ -138,6 +139,7 @@ async def handle_sound_status(device_id: str, data: dict[str, Any]) -> None:
 async def handle_printer_status(device_id: str, data: dict[str, Any]) -> None:
     """프린터 설정 결과. 관리자 프린터 설정 화면이 GET으로 읽어 간다."""
     printer_status[device_id] = data
+    printer_health.update(device_id, data)
     logger.info(
         "device %s printer_status (mode=%s, ok=%s, reachable=%s)",
         device_id,
@@ -222,6 +224,8 @@ async def device_websocket(websocket: WebSocket, device_id: str) -> None:
         logger.info("device %s disconnected", device_id)
     finally:
         connection_manager.unregister(device_id, websocket)
+        if not connection_manager.is_connected(device_id):
+            printer_health.forget(device_id)
 
 
 async def _dispatch(device_id: str, message: Any) -> None:

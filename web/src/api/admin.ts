@@ -109,3 +109,19 @@ export async function sendPrintLayoutCommand(adminToken: string, deviceId: strin
     { headers: { 'X-Admin-Token': adminToken } },
   );
 }
+
+/** 지금 안 되는 우체통 프린터 (GET /api/admin/printer-problems) */
+export interface PrinterProblem {
+  device_id: string;
+  /** 끊기기 시작한 시각 */
+  since: string;
+  host: string | null;
+  error: string | null;
+}
+
+export async function fetchPrinterProblems(adminToken: string): Promise<PrinterProblem[]> {
+  const response = await apiClient.get<{ problems: PrinterProblem[] }>('/api/admin/printer-problems', {
+    headers: { 'X-Admin-Token': adminToken },
+  });
+  return response.data.problems;
+}

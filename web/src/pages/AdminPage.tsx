@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { KeyRound, Loader2, LogOut, Printer, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import { fetchDeviceErrors, type DeviceError } from '../api/admin';
+import { fetchDeviceErrors, fetchPrinterProblems, type DeviceError, type PrinterProblem } from '../api/admin';
 import { getErrorStatus } from '../api/client';
 import { AdminTokenChangeForm } from '../components/AdminTokenChangeForm';
 import { Button } from '../components/Button';
@@ -17,6 +17,7 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   paper_out: '용지 없음',
   printer_offline: '프린터 연결 안 됨',
   print_failed: '인쇄 실패',
+  printer_unreachable: '프린터(맥) 연결 끊김',
 };
 
 /** /admin 관리자 페이지: 우체통 오류 목록. 관리자 토큰(처음엔 서버 .env의 ADMIN_TOKEN)을 알아야 볼 수 있다. */
@@ -91,6 +92,13 @@ function ErrorList({ token, onTokenChanged, onLogout }: ErrorListProps) {
     retry: (failureCount, error) => getErrorStatus(error) !== 401 && failureCount < 2,
   });
 
+  const printerProblemsQuery = useQuery({
+    queryKey: ['admin', 'printer-problems', token],
+    queryFn: () => fetchPrinterProblems(token),
+    refetchInterval: REFRESH_MS,
+    retry: (failureCount, error) => getErrorStatus(error) !== 401 && failureCount < 2,
+  });
+
   const status = errorsQuery.isError ? getErrorStatus(errorsQuery.error) : undefined;
 
   return (
@@ -152,6 +160,10 @@ function ErrorList({ token, onTokenChanged, onLogout }: ErrorListProps) {
       )}
       {tokenChanged && <Notice tone="ok">관리자 토큰을 바꿨어요. 이제 새 토큰으로 들어와야 해요.</Notice>}
 
+      {printerProblemsQuery.data && printerProblemsQuery.data.length > 0 && (
+        <PrinterProblems problems={printerProblemsQuery.data} />
+      )}
+
       {errorsQuery.isPending && (
         <p className="flex items-center gap-2 text-cocoa-soft">
           <Loader2 size={20} className="animate-spin" aria-hidden />
@@ -167,6 +179,33 @@ function ErrorList({ token, onTokenChanged, onLogout }: ErrorListProps) {
       {errorsQuery.isSuccess && errorsQuery.data.length > 0 && <ErrorTable errors={errorsQuery.data} />}
     </main>
   );
+}
+
+function PrinterProblems({ problems }: { problems: PrinterProblem[] }) {
+  return (
+    <section role="alert" className="rounded-card border-2 border-postbox-red bg-paper px-4 py-3">
+      <h2 className="font-bold text-postbox-red">프린터가 안 되는 우체통이 있어요</h2>
+      <ul className="mt-2 flex flex-col gap-1 text-sm">
+        {problems.map((problem) => (
+          <li key={problem.device_id}>
+            <span className="font-bold">{problem.device_id}</span> ·{' '}
+            {problem.error ?? `맥 ${problem.host ?? '?'}에 연결 안 됨`} · {minutesSince(problem.since)}분째
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-sm">
+        맥이 잠들었거나 IP가 바뀌었을 수 있어요.{' '}
+        <Link to="/admin/printer" className="font-bold underline">
+          프린터 설정
+        </Link>
+        에서 맥 주소를 확인해 주세요.
+      </p>
+    </section>
+  );
+}
+
+function minutesSince(isoTime: string): number {
+  return Math.max(0, Math.floor((Date.now() - new Date(isoTime).getTime()) / 60_000));
 }
 
 function ErrorTable({ errors }: { errors: DeviceError[] }) {

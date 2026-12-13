@@ -34,6 +34,8 @@ QUEUE_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,127}$")
 # 파이에 등록하는 CUPS 큐 이름 (scripts/setup_printer.sh --mac 과 같다)
 CUPS_QUEUE_NAME = "mac_a4"
 LPADMIN_TIMEOUT_SECONDS = 20
+# 맥에 닿는지 확인하는 간격(초). 바뀌면 printer_status를 보내 서버가 끊김 알림을 만든다
+REACHABILITY_WATCH_SECONDS = 30
 
 SendEvent = Callable[..., Awaitable[bool]]
 Runner = Callable[..., subprocess.CompletedProcess]
@@ -158,6 +160,8 @@ class PrinterSetup:
         self._error: str | None = None
         self.layout = layout
         self._set_layout = set_layout
+        # 마지막으로 서버에 알린 reachable
+        self._last_reachable: bool | None = None
         self._layout_path = layout_path
 
     @property
@@ -215,6 +219,7 @@ class PrinterSetup:
 
     async def status(self) -> dict[str, Any]:
         reachable = await asyncio.to_thread(self._reachable, self._host) if self._host else None
+        self._last_reachable = reachable
         return {
             "mode": self.mode,
             "host": self._host,
@@ -228,6 +233,20 @@ class PrinterSetup:
 
     async def send_status(self, send: SendEvent) -> None:
         await send("printer_status", await self.status())
+
+    async def watch_reachability(self, send: SendEvent, interval: float = REACHABILITY_WATCH_SECONDS) -> None:
+        """interval마다 맥에 닿는지 보고, 바뀌었을 때만 printer_status를 보낸다 (서버의 프린터 끊김 알림)."""
+        while True:
+            await asyncio.sleep(interval)
+            if not self._host:
+                continue
+            try:
+                reachable = await asyncio.to_thread(self._reachable, self._host)
+            except Exception:
+                logger.exception("cannot check print host")
+                continue
+            if reachable != self._last_reachable:
+                await self.send_status(send)
 
     def _make_cups_printer(self, host: str) -> CupsPrinter:
         if self._cups_options is None:

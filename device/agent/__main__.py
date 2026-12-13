@@ -126,6 +126,7 @@ async def main() -> None:
         connection.run_forever(),
         controller.run_print_worker(),
         controller.watch_printer(),
+        printer_setup.watch_reachability(connection.send),
         local_api_server.serve(),
     )
 
