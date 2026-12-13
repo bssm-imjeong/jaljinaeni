@@ -193,3 +193,31 @@ def test_broken_layout_file_is_ignored(tmp_path):
     path = tmp_path / "print_layout.json"
     path.write_text("{broken", encoding="utf-8")
     assert load_print_layout(path) is None
+
+
+async def test_reachability_change_sends_status_once(tmp_path):
+    import asyncio
+
+    state = {"up": True}
+    setup = PrinterSetup(
+        replace_printer=lambda printer: None,
+        settings_path=tmp_path / "printer.json",
+        output_dir=tmp_path / "out",
+        mode="cups",
+        host="10.0.0.2",
+        queue="Q",
+        reachable=lambda host: state["up"],
+    )
+    sent = Sent()
+    await setup.send_status(sent)  # hello 직후처럼 한 번 알림
+    watcher = asyncio.create_task(setup.watch_reachability(sent, interval=0.01))
+    try:
+        await asyncio.sleep(0.05)
+        assert len(sent.events) == 1  # 그대로면 더 안 보낸다
+        state["up"] = False
+        await asyncio.sleep(0.05)
+    finally:
+        watcher.cancel()
+
+    assert len(sent.events) == 2
+    assert sent.events[-1][1]["reachable"] is False

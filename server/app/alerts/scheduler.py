@@ -8,6 +8,7 @@ import asyncio
 import logging
 
 from app.alerts import service
+from app.devices import printer_health
 from app.core.config import settings
 from app.core.database import SessionLocal
 
@@ -17,6 +18,7 @@ logger = logging.getLogger(__name__)
 def run_check_once() -> None:
     with SessionLocal() as db:
         service.check_alerts(db)
+        printer_health.check(db)
 
 
 async def run_alert_scheduler() -> None:

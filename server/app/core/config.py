@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     ALERT_OFFLINE_MINUTES: int = 10
     # 알림 검사 주기(초). 0이면 검사하지 않는다 (테스트용)
     ALERT_CHECK_SECONDS: int = 60
+    # 우체통 프린터(맥)가 이 시간(분) 넘게 안 되면 관리자 오류 목록에 남긴다
+    PRINTER_ALERT_MINUTES: int = 5
 
     # 관리자 페이지(/admin)와 관리자 API에 쓰는 토큰. 비워 두면 관리자 API를 막는다.
     ADMIN_TOKEN: str = ""

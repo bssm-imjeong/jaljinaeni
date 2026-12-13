@@ -83,3 +83,15 @@ class PrintLayoutCommandRequest(BaseModel):
     """인쇄 크기. receipt는 58mm 감열지 모양(A4에서는 13cm 폭), a4는 A4 한 장을 꽉 채운다."""
 
     layout: Literal["receipt", "a4"]
+
+
+class PrinterProblemResponse(BaseModel):
+    device_id: str
+    # 끊기기 시작한 시각
+    since: datetime
+    host: str | None
+    error: str | None
+
+
+class PrinterProblemListResponse(BaseModel):
+    problems: list[PrinterProblemResponse]
