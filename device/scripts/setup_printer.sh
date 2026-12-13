@@ -75,7 +75,7 @@ if [ -n "$MAC_HOST" ]; then
   # 맥의 .local 이름을 찾으려면 mDNS가 필요하다
   dpkg -s libnss-mdns >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y avahi-daemon libnss-mdns; }
   sudo systemctl enable --now avahi-daemon || true
-  if ! getent hosts "$MAC_HOST" >/dev/null; then
+  if ! getent ahosts "$MAC_HOST" >/dev/null; then
     echo "맥 주소 $MAC_HOST 를 못 찾았어요. 맥 IP로 다시 실행해 보세요 (맥에서 ipconfig getifaddr en0)." >&2
     exit 1
   fi
@@ -121,9 +121,13 @@ if [ -z "$DRIVER" ] || ! sudo lpadmin -p "$QUEUE" -E -v "$URI" -m "$DRIVER"; the
   echo "맞는 드라이버를 못 찾았어요. lpinfo -m 에서 골라 DRIVER='...' 로 다시 실행하세요. (인쇄 설정은 그대로)" >&2
   exit 1
 fi
-sudo lpadmin -p "$QUEUE" -o media-default=A4 -o printer-is-shared=false
-# 맥이 잠깐 꺼져도 큐가 멈추지 않고 다시 시도한다
-if [ -n "$MAC_HOST" ]; then sudo lpadmin -p "$QUEUE" -o printer-error-policy=retry-job; fi
+if [ -n "$MAC_HOST" ]; then
+  # 원격 큐는 printer-is-shared를 못 바꾼다 ("Cannot change printer-is-shared for remote queues")
+  # 맥이 잠깐 꺼져도 큐가 멈추지 않고 다시 시도한다
+  sudo lpadmin -p "$QUEUE" -o media-default=A4 -o printer-error-policy=retry-job
+else
+  sudo lpadmin -p "$QUEUE" -o media-default=A4 -o printer-is-shared=false
+fi
 sudo lpadmin -d "$QUEUE"
 echo "드라이버: $DRIVER"
 lpstat -p "$QUEUE"
