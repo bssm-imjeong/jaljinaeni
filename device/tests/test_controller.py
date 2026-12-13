@@ -149,7 +149,7 @@ async def test_render_failure_is_retried_and_reported(running, monkeypatch):
 
     calls = []
 
-    def broken_render(letter):
+    def broken_render(letter, layout="receipt"):
         calls.append(letter)
         raise FontNotFoundError("No Korean font found")
 
@@ -182,10 +182,10 @@ async def test_render_recovers_after_retry_button(running, monkeypatch):
     real_render = controller_module.render_letter
     broken = {"on": True}
 
-    def flaky_render(letter):
+    def flaky_render(letter, layout="receipt"):
         if broken["on"]:
             raise FontNotFoundError("missing")
-        return real_render(letter)
+        return real_render(letter, layout)
 
     monkeypatch.setattr(controller_module, "render_letter", flaky_render)
     printer, sender = FakePrinter(), Recorder()

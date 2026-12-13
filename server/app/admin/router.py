@@ -8,6 +8,7 @@ from app.admin.schemas import (
     AdminTokenChangeRequest,
     DeviceErrorListResponse,
     DeviceErrorResponse,
+    PrintLayoutCommandRequest,
     PrinterCommandRequest,
     PrinterCommandResponse,
     PrinterStatusResponse,
@@ -127,3 +128,18 @@ def get_printer_status(device_id: str) -> PrinterStatusResponse:
         connected=connection_manager.is_connected(device_id),
         status=printer_status.get(device_id),
     )
+
+
+@router.post(
+    "/devices/{device_id}/print-layout",
+    response_model=PrinterCommandResponse,
+    summary="인쇄 크기 바꾸기 (관리자)",
+    dependencies=[Depends(require_admin_token)],
+    responses={409: {"description": "우체통이 연결돼 있지 않음"}, 422: {"description": "layout이 receipt·a4가 아님"}},
+)
+async def send_print_layout_command(device_id: str, request: PrintLayoutCommandRequest) -> PrinterCommandResponse:
+    """우체통에 print_layout_command 이벤트를 보낸다. 결과는 우체통이 printer_status(layout)로 알려 준다."""
+    sent = await connection_manager.send_event(device_id, "print_layout_command", request.model_dump())
+    if not sent:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="우체통이 서버에 연결돼 있지 않아요.")
+    return PrinterCommandResponse(sent=True)

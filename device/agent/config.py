@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 DEVICE_DIR = Path(__file__).resolve().parent.parent
 # 관리자 페이지에서 바꾼 프린터 설정 (agent/printer_setup.py). 있으면 .env보다 우선
 PRINTER_SETTINGS_PATH = DEVICE_DIR / "data" / "printer.json"
+# 관리자 페이지에서 바꾼 인쇄 크기 (receipt / a4). 있으면 .env PRINT_LAYOUT보다 우선
+PRINT_LAYOUT_PATH = DEVICE_DIR / "data" / "print_layout.json"
 
 
 def _bool_env(name: str, default: bool = False) -> bool:
@@ -85,6 +87,8 @@ class Config:
     printer_cups_queue: str | None = None
     # 장치 토큰 (docs/SPEC.md F8). 서버 접속 때 Authorization: Bearer 로 보낸다. 비우면 보내지 않는다
     device_token: str | None = None
+    # 인쇄 크기: receipt(58mm 감열지 모양, 기본) / a4(A4 한 장 꽉 차게)
+    print_layout: str = "receipt"
 
     @property
     def device_ws_url(self) -> str:
@@ -93,7 +97,18 @@ class Config:
 
 def load_config() -> Config:
     config = _load_env_config()
-    return _apply_saved_printer_settings(config)
+    return _apply_saved_print_layout(_apply_saved_printer_settings(config))
+
+
+def _apply_saved_print_layout(config: Config, path: Path = PRINT_LAYOUT_PATH) -> Config:
+    """관리자 페이지에서 바꾼 인쇄 크기(print_layout.json)가 있으면 .env의 PRINT_LAYOUT보다 우선한다."""
+    from agent.printer_setup import load_print_layout
+
+    saved = load_print_layout(path)
+    if saved is None:
+        return config
+    logger.info("using saved print layout from %s (%s)", path, saved)
+    return replace(config, print_layout=saved)
 
 
 def _apply_saved_printer_settings(config: Config, path: Path = PRINTER_SETTINGS_PATH) -> Config:
@@ -143,7 +158,15 @@ def _load_env_config() -> Config:
         flag_down_angle=_int_env("FLAG_DOWN_ANGLE", 0),
         paper_sensor_active_low=_bool_env("PAPER_SENSOR_ACTIVE_LOW", default=True),
         device_token=_device_token(),
+        print_layout=_print_layout(),
     )
+
+
+def _print_layout() -> str:
+    layout = os.getenv("PRINT_LAYOUT", "").strip().lower() or "receipt"
+    if layout not in ("receipt", "a4"):
+        raise RuntimeError(f"PRINT_LAYOUT must be receipt or a4, got {layout!r}")
+    return layout
 
 
 def _device_token() -> str | None:

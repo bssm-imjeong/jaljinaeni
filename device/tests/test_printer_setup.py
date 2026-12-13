@@ -5,9 +5,9 @@ import subprocess
 
 import pytest
 
-from agent.config import _apply_saved_printer_settings, load_config
+from agent.config import _apply_saved_print_layout, _apply_saved_printer_settings, load_config
 from agent.printer import CupsPrinter, FilePrinter
-from agent.printer_setup import PrinterSetup, lpadmin_args, load_printer_settings
+from agent.printer_setup import PrinterSetup, load_print_layout, lpadmin_args, load_printer_settings
 
 
 class FakeRun:
@@ -138,3 +138,58 @@ def test_broken_saved_settings_are_ignored(tmp_path):
     assert load_printer_settings(path) is None
     path.write_text("not json")
     assert load_printer_settings(path) is None
+
+
+def _layout_setup(tmp_path):
+    layouts = []
+    setup = PrinterSetup(
+        replace_printer=lambda printer: None,
+        settings_path=tmp_path / "data" / "printer.json",
+        output_dir=tmp_path / "out",
+        mode="file",
+        reachable=lambda host: False,
+        set_layout=layouts.append,
+        layout_path=tmp_path / "data" / "print_layout.json",
+    )
+    return setup, layouts
+
+
+async def test_layout_command_changes_layout_saves_and_reports(tmp_path):
+    setup, layouts = _layout_setup(tmp_path)
+    sent = Sent()
+
+    await setup.handle_layout_command({"layout": "a4"}, sent)
+
+    assert layouts == ["a4"]
+    assert load_print_layout(tmp_path / "data" / "print_layout.json") == "a4"
+    event, status = sent.events[-1]
+    assert event == "printer_status"
+    assert status["layout"] == "a4" and status["ok"] is True
+
+
+async def test_unknown_layout_command_keeps_previous_layout(tmp_path):
+    setup, layouts = _layout_setup(tmp_path)
+    sent = Sent()
+
+    await setup.handle_layout_command({"layout": "poster"}, sent)
+
+    assert layouts == []
+    assert not (tmp_path / "data" / "print_layout.json").exists()
+    status = sent.events[-1][1]
+    assert status["layout"] == "receipt" and status["ok"] is False
+
+
+def test_saved_layout_overrides_env(tmp_path, monkeypatch):
+    path = tmp_path / "print_layout.json"
+    path.write_text(json.dumps({"layout": "a4"}), encoding="utf-8")
+    monkeypatch.setenv("DEVICE_ID", "mailbox-a")
+    monkeypatch.setenv("SERVER_WS_URL", "ws://localhost:8000/ws/device")
+    monkeypatch.setenv("PRINT_LAYOUT", "receipt")
+    config = _apply_saved_print_layout(load_config(), path)
+    assert config.print_layout == "a4"
+
+
+def test_broken_layout_file_is_ignored(tmp_path):
+    path = tmp_path / "print_layout.json"
+    path.write_text("{broken", encoding="utf-8")
+    assert load_print_layout(path) is None

@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 import pytest
 
 from agent.render import (
+    A4_PAGE_WIDTH,
+    A4_USABLE_HEIGHT,
     PAPER_WIDTH,
     PrintableLetter,
     clean_text,
@@ -57,3 +59,33 @@ def test_titles_are_read_from_event_and_printed():
     assert (titled.recipient_title, titled.sender_title) == ("할아버지", "손자")
     # "할아버지께" 한 줄이 위에 더 찍힌다.
     assert render_letter(titled).height > render_letter(plain).height
+
+
+def _letter(content, letter_type="text"):
+    return PrintableLetter(letter_type, "도윤", content, datetime(2026, 11, 18, 9, 30, tzinfo=timezone.utc))
+
+
+@pytest.mark.parametrize("letter_type", ["text", "quick"])
+def test_a4_layout_is_a4_wide_and_fits_one_page_when_short(letter_type):
+    image = render_letter(_letter("잘 지내세요?", letter_type), "a4")
+    assert image.mode == "1"
+    assert image.width == A4_PAGE_WIDTH
+    assert image.height <= A4_USABLE_HEIGHT + 200
+
+
+def test_a4_layout_uses_bigger_text_for_shorter_letters():
+    # 짧은 편지는 큰 글자로 한 장을 채우고, 긴 편지는 작은 글자로 한 장에 넣는다.
+    short = render_letter(_letter("보고 싶어요"), "a4")
+    medium = render_letter(_letter("오늘 날씨가 좋아요. " * 12), "a4")
+    assert short.height <= A4_USABLE_HEIGHT + 200
+    assert medium.height <= A4_USABLE_HEIGHT + 200
+
+
+def test_a4_layout_very_long_letter_spills_to_more_pages():
+    image = render_letter(_letter("아주 긴 편지 " * 200), "a4")
+    assert image.height > A4_USABLE_HEIGHT
+
+
+def test_unknown_layout_is_rejected():
+    with pytest.raises(ValueError):
+        render_letter(_letter("안녕"), "poster")

@@ -5,6 +5,9 @@
 - 여기서 CUPS 큐(mac_a4)를 `lpadmin`으로 다시 등록하고, 인쇄에 쓰는 프린터를 바꿔 끼운다.
 - 설정은 device/data/printer.json에 저장해서 에이전트를 다시 켜도 유지된다 (.env보다 우선).
 - 결과를 `printer_status`로 서버에 알린다. 실패하면 이전 프린터를 그대로 쓴다.
+
+인쇄 크기(`print_layout_command {layout}`)도 여기서 바꾼다. receipt(58mm 감열지 모양) / a4(A4 한 장 꽉 차게).
+device/data/print_layout.json에 저장해서 다시 켜도 유지된다 (.env PRINT_LAYOUT보다 우선).
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from agent.printer import CupsPrinter, FilePrinter, Printer, host_reachable
+from agent.render import DEFAULT_PRINT_LAYOUT, PRINT_LAYOUTS
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +104,22 @@ def load_printer_settings(path: Path) -> dict[str, Any] | None:
     return data
 
 
+def load_print_layout(path: Path) -> str | None:
+    """저장한 인쇄 크기. 없거나 깨졌으면 None (.env PRINT_LAYOUT을 쓴다)."""
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        logger.warning("cannot read %s; using .env print layout", path)
+        return None
+    layout = data.get("layout") if isinstance(data, dict) else None
+    if layout not in PRINT_LAYOUTS:
+        logger.warning("%s has unknown layout; using .env print layout", path)
+        return None
+    return layout
+
+
 def save_printer_settings(path: Path, settings: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
@@ -121,6 +141,9 @@ class PrinterSetup:
         cups_options: tuple[str, ...] | None = None,
         run: Runner = subprocess.run,
         reachable: Callable[[str], bool] = host_reachable,
+        layout: str = DEFAULT_PRINT_LAYOUT,
+        set_layout: Callable[[str], None] | None = None,
+        layout_path: Path | None = None,
     ) -> None:
         self._replace_printer = replace_printer
         self._settings_path = settings_path
@@ -133,6 +156,9 @@ class PrinterSetup:
         self._queue = queue
         self._ok = True
         self._error: str | None = None
+        self.layout = layout
+        self._set_layout = set_layout
+        self._layout_path = layout_path
 
     @property
     def host(self) -> str | None:
@@ -166,12 +192,34 @@ class PrinterSetup:
             logger.info("printer changed to %s (host=%s, queue=%s)", mode, host, queue)
         await send("printer_status", await self.status())
 
+    async def handle_layout_command(self, data: dict[str, Any], send: SendEvent) -> None:
+        """관리자 print_layout_command. 다음 편지부터 바뀐 크기로 인쇄한다. 결과는 printer_status로 알린다."""
+        layout = data.get("layout")
+        try:
+            if layout not in PRINT_LAYOUTS:
+                raise ValueError("인쇄 크기는 receipt 또는 a4예요")
+            if self._layout_path is not None:
+                save_printer_settings(self._layout_path, {"layout": layout})
+        except (ValueError, OSError) as error:
+            logger.error("print_layout_command failed: %s", error)
+            self._ok = False
+            self._error = str(error)
+        else:
+            if self._set_layout is not None:
+                self._set_layout(layout)
+            self.layout = layout
+            self._ok = True
+            self._error = None
+            logger.info("print layout changed to %s", layout)
+        await send("printer_status", await self.status())
+
     async def status(self) -> dict[str, Any]:
         reachable = await asyncio.to_thread(self._reachable, self._host) if self._host else None
         return {
             "mode": self.mode,
             "host": self._host,
             "queue": self._queue,
+            "layout": self.layout,
             "ok": self._ok,
             "reachable": reachable,
             "error": self._error,

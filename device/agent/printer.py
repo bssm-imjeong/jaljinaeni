@@ -24,6 +24,8 @@ from typing import Protocol
 
 from PIL import Image
 
+from agent.render import A4_PAGE_HEIGHT, A4_PAGE_MARGIN, A4_PAGE_WIDTH
+
 logger = logging.getLogger(__name__)
 
 # 종이가 슬롯 밖으로 3~4cm 나오게 더 낸다. 58mm 프린터 한 줄이 약 4mm라 9줄 정도.
@@ -128,25 +130,33 @@ class FilePrinter:
 MockPrinter = FilePrinter
 
 
-# A4 300dpi
-A4_WIDTH_PX = 2480
-A4_HEIGHT_PX = 3508
+# A4 300dpi (render.py의 a4 인쇄 크기와 같은 치수)
+A4_WIDTH_PX = A4_PAGE_WIDTH
+A4_HEIGHT_PX = A4_PAGE_HEIGHT
 A4_DPI = 300
-A4_MARGIN_PX = 236  # 약 2cm
-# 384px 편지를 4배로 키운다 → 1536px ≈ 13cm 폭. 감열지보다 크게 나와서 어르신이 읽기 쉽다
+A4_MARGIN_PX = A4_PAGE_MARGIN  # 약 2cm
+# receipt(384px) 편지를 4배로 키운다 → 1536px ≈ 13cm 폭. 감열지보다 크게 나와서 어르신이 읽기 쉽다
 A4_SCALE = 4
 
 
 def letter_to_a4_pages(image: Image.Image, scale: int = A4_SCALE) -> list[Image.Image]:
-    """384px 폭 편지 이미지를 A4 페이지(흰 바탕, 가운데 정렬)들로 나눈다. 길면 여러 장."""
+    """편지 이미지를 A4 페이지(흰 바탕, 가운데 정렬)들로 나눈다. 길면 여러 장.
+
+    receipt(384px 폭)는 scale배로 키운다. a4 인쇄 크기(A4 폭 그대로)는 키우지 않고,
+    한 장이면 위아래 가운데에 놓아 쪽을 꽉 채운다.
+    """
     gray = image.convert("L")
-    big = gray.resize((gray.width * scale, gray.height * scale), Image.Resampling.NEAREST)
+    is_full_page = gray.width == A4_WIDTH_PX
+    big = gray if is_full_page else gray.resize((gray.width * scale, gray.height * scale), Image.Resampling.NEAREST)
     usable_height = A4_HEIGHT_PX - A4_MARGIN_PX * 2
     pages: list[Image.Image] = []
     for top in range(0, big.height, usable_height):
         part = big.crop((0, top, big.width, min(top + usable_height, big.height)))
         page = Image.new("L", (A4_WIDTH_PX, A4_HEIGHT_PX), 255)
-        page.paste(part, ((A4_WIDTH_PX - part.width) // 2, A4_MARGIN_PX))
+        page_top = A4_MARGIN_PX
+        if is_full_page and big.height <= usable_height:
+            page_top += (usable_height - part.height) // 2
+        page.paste(part, ((A4_WIDTH_PX - part.width) // 2, page_top))
         pages.append(page)
     return pages
 

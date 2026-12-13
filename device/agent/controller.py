@@ -36,7 +36,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from agent.printer import Printer, PrintResult
-from agent.render import PrintableLetter, render_letter
+from agent.render import DEFAULT_PRINT_LAYOUT, PrintableLetter, PrintLayout, render_letter
 
 logger = logging.getLogger(__name__)
 
@@ -107,8 +107,11 @@ class MailboxController:
         button_cooldown: float = BUTTON_COOLDOWN_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         reply_choose_seconds: float = REPLY_CHOOSE_SECONDS,
+        print_layout: PrintLayout = DEFAULT_PRINT_LAYOUT,
     ) -> None:
         self._printer = printer
+        # 인쇄 크기 (receipt / a4). 관리자 페이지에서 바꾸면 다음 편지부터 쓴다
+        self._print_layout: PrintLayout = print_layout
         self._retry_delay = retry_delay
         self._print_attempts = print_attempts
         self._send: SendEvent = _no_op_send
@@ -162,6 +165,10 @@ class MailboxController:
     def replace_printer(self, printer: Printer) -> None:
         """관리자 페이지에서 프린터를 바꿨다. 지금 인쇄 중인 편지는 이전 프린터로 끝나고, 다음 편지부터 새 프린터를 쓴다."""
         self._printer = printer
+
+    def set_print_layout(self, layout: PrintLayout) -> None:
+        """관리자 페이지에서 인쇄 크기를 바꿨다. 지금 인쇄 중인 편지는 이전 크기로 끝난다."""
+        self._print_layout = layout
 
     async def handle_server_event(self, event: str, data: dict[str, Any]) -> None:
         if event == "new_letter":
@@ -343,7 +350,7 @@ class MailboxController:
     async def _render_and_print(self, data: dict[str, Any]) -> tuple[str | None, str | None]:
         """성공하면 (None, None), 실패하면 (오류 코드, 설명)"""
         try:
-            image = render_letter(PrintableLetter.from_event_data(data))
+            image = render_letter(PrintableLetter.from_event_data(data), self._print_layout)
         except Exception as error:
             logger.exception("cannot render letter %s", data["id"])
             return ERROR_RENDER_FAILED, _describe_error(error)
