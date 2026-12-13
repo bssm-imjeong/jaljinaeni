@@ -32,8 +32,8 @@ jobs:
         working-directory: device
     steps:
       - uses: actions/checkout@v4
-      # 인쇄 이미지 테스트에 한글 폰트가 필요하다 (render.py가 나눔고딕으로 대신 쓴다)
-      - run: sudo apt-get update && sudo apt-get install -y fonts-nanum libusb-1.0-0
+      # 인쇄 이미지 테스트에 한글 폰트가 필요하다. 파이와 같은 인쇄용 폰트(Jua, Gothic A1)를 받는다
+      - run: bash scripts/download_fonts.sh
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12.12"
