@@ -340,9 +340,22 @@ Response `200` (로그인 안 함 `401`, 등록한 가족이 아님 `403`, 없�
 
 받기 코드는 서버 메모리에만 둔다 (서버 재시작하면 무효). 우체통마다 살아 있는 코드는 1개다.
 
+### 관리자 인증
+
+`(관리자)` API는 둘 중 하나로 들어온다.
+
+1. **구글 로그인**: 세션 쿠키의 사용자 이메일이 서버 `.env`의 `ADMIN_EMAILS`(쉼표 구분, 대소문자 무시)에 있으면 된다. 헤더는 필요 없다.
+2. **관리자 토큰(비상용)**: 헤더 `X-Admin-Token`이 지금 관리자 토큰과 같아야 한다. 토큰을 보냈으면 토큰을 먼저 보고, 틀리면 구글 로그인이어도 `401`이다. 토큰을 보냈는데 서버에 토큰이 없으면 `503`.
+
+둘 다 아니면 `401`. 웹 관리자 화면(`/admin`, `/admin/printer`, `/admin/sound`)은 [구글로 로그인]을 먼저 보여 주고, 토큰은 접힌 "비상용" 칸에 넣는다.
+
+### GET /api/admin/me (관리자)
+
+Response `200`: `{ "via": "google", "email": "me@example.com" }` 또는 `{ "via": "token", "email": null }`. 관리자 화면이 들어올 수 있는지 볼 때 쓴다.
+
 ### GET /api/admin/device-errors (관리자)
 
-헤더 `X-Admin-Token`이 지금 관리자 토큰과 같아야 한다 (아래 [관리자 토큰](#put-apiadmintoken-관리자)). 우체통이 3번 다시 해도 안 돼서 포기한 오류를 최신순으로 돌려준다.
+[관리자 인증](#관리자-인증) 필요. 우체통이 3번 다시 해도 안 돼서 포기한 오류를 최신순으로 돌려준다.
 
 | 쿼리 | 기본값 | 설명 |
 |---|---|---|
@@ -357,7 +370,7 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 
 ### PUT /api/admin/token (관리자)
 
-관리자 토큰을 바꾼다. 헤더 `X-Admin-Token`에 지금 토큰을 넣는다. 관리자 화면 `/admin`의 [토큰 바꾸기]가 부른다.
+관리자 토큰을 바꾼다. [관리자 인증](#관리자-인증) 필요 (지금 토큰, 또는 토큰을 잊었으면 구글 관리자 로그인). 관리자 화면 `/admin`의 [토큰 바꾸기]가 부른다.
 
 - 지금 토큰: `ADMIN_TOKEN_FILE`(기본 컨테이너 `/app/data/admin/admin_token.json`, 루트 compose의 `admin` 볼륨)이 있으면 그 해시, 없으면 `.env`의 `ADMIN_TOKEN`
 - 바꾸면 새 토큰의 sha256 해시만 파일에 저장한다 (토큰 값은 저장·로그 안 함). 이전 토큰은 바로 401
@@ -376,7 +389,7 @@ Response `204`
 
 ### POST /api/admin/devices/{device_id}/printer (관리자)
 
-맥 공유 프린터 주소 바꾸기 (`/admin/printer`). `X-Admin-Token` 필요(401). 서버는 저장하지 않고 우체통에 `printer_command`로 보낸다.
+맥 공유 프린터 주소 바꾸기 (`/admin/printer`). [관리자 인증](#관리자-인증) 필요(401). 서버는 저장하지 않고 우체통에 `printer_command`로 보낸다.
 
 ```json
 { "mode": "cups", "host": "192.168.0.12", "queue": "YXQ_HM_24_28_2" }
@@ -388,7 +401,7 @@ Response `204`
 
 ### POST /api/admin/devices/{device_id}/print-layout (관리자)
 
-인쇄 크기 바꾸기 (`/admin/printer`). `X-Admin-Token` 필요(401). 서버는 저장하지 않고 우체통에 `print_layout_command`로 보낸다.
+인쇄 크기 바꾸기 (`/admin/printer`). [관리자 인증](#관리자-인증) 필요(401). 서버는 저장하지 않고 우체통에 `print_layout_command`로 보낸다.
 
 Request: `{ "layout": "a4", "paper": "roll" }` — `layout`은 `receipt`(58mm 감열지 모양, A4 프린터에서는 13cm 폭) 또는 `a4`(A4 한 장 꽉 차게). `paper`(선택)는 `a4`(A4 낱장) 또는 `roll`(A4 폭 롤지, 편지 길이만큼만). 없으면 우체통의 지금 용지 그대로
 
@@ -414,7 +427,7 @@ Response `200`: `{ "sent": true }`
 
 ### GET /api/admin/printer-problems (관리자)
 
-지금 안 되는 우체통 프린터. `X-Admin-Token` 필요(401). `/admin` 맨 위 경고에 쓴다.
+지금 안 되는 우체통 프린터. [관리자 인증](#관리자-인증) 필요(401). `/admin` 맨 위 경고에 쓴다.
 
 Response `200`: `{"problems": [{"device_id", "since", "host", "error"}]}` (오래된 순서)
 

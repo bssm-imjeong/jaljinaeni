@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { Printer } from 'lucide-react';
@@ -13,10 +13,9 @@ import {
   type PrintPaper,
   type PrinterCommand,
 } from '../api/admin';
+import { AdminGate } from '../components/AdminGate';
 import { Button } from '../components/Button';
 
-// /admin과 같은 저장소 키라서 /admin에서 넣은 토큰을 그대로 쓴다.
-const TOKEN_STORAGE_KEY = 'jaljinaeni.adminToken';
 const DEVICE_IDS = ['mailbox-a', 'mailbox-b'] as const;
 const DEFAULT_QUEUE = 'YXQ_HM_24_28_2';
 // 서버(admin/schemas.py)와 같은 규칙
@@ -47,8 +46,10 @@ interface PrinterForm {
  * 서버는 저장하지 않는다. 설정은 우체통 파이(device/data/printer.json)에 남는다.
  */
 export function AdminPrinterPage() {
-  const [token, setToken] = useState(() => readStoredToken());
-  const [tokenInput, setTokenInput] = useState('');
+  return <AdminGate title="프린터 설정">{(auth) => <PrinterSettings token={auth.token} />}</AdminGate>;
+}
+
+function PrinterSettings({ token }: { token: string }) {
   const [forms, setForms] = useState<Record<string, PrinterForm>>(() =>
     Object.fromEntries(DEVICE_IDS.map((deviceId) => [deviceId, { mode: 'cups', host: '', queue: DEFAULT_QUEUE }])),
   );
@@ -57,17 +58,9 @@ export function AdminPrinterPage() {
   const reportedQuery = useQuery({
     queryKey: ['admin', 'print-host', token],
     queryFn: () => fetchReportedPrintHost(token),
-    enabled: Boolean(token),
     refetchInterval: 10_000,
   });
   const reported = reportedQuery.data?.host ? reportedQuery.data : null;
-
-  function handleToken(event: FormEvent) {
-    event.preventDefault();
-    if (!tokenInput.trim()) return;
-    storeToken(tokenInput.trim());
-    setToken(tokenInput.trim());
-  }
 
   function updateForm(deviceId: string, change: Partial<PrinterForm>) {
     setForms((current) => ({ ...current, [deviceId]: { ...current[deviceId], ...change } }));
@@ -106,28 +99,6 @@ export function AdminPrinterPage() {
         [deviceId]: typeof detail === 'string' ? detail : '보내지 못했어요',
       }));
     }
-  }
-
-  if (!token) {
-    return (
-      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-5">
-        <h1 className="font-display text-3xl">프린터 설정</h1>
-        <form onSubmit={handleToken} className="flex flex-col gap-3">
-          <label htmlFor="admin-token" className="font-bold">
-            관리자 토큰
-          </label>
-          <input
-            id="admin-token"
-            type="password"
-            autoComplete="off"
-            value={tokenInput}
-            onChange={(event) => setTokenInput(event.target.value)}
-            className="min-h-12 rounded-field border-2 border-kraft bg-paper px-4 outline-none focus:border-letter-pink"
-          />
-          <Button type="submit">들어가기</Button>
-        </form>
-      </main>
-    );
   }
 
   return (
@@ -327,20 +298,4 @@ function PrinterResult({ printer }: { printer: DevicePrinterStatus | null }) {
       </span>
     </p>
   );
-}
-
-function readStoredToken(): string {
-  try {
-    return sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function storeToken(token: string) {
-  try {
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } catch {
-    // 저장소를 못 쓰는 브라우저면 이번 화면에서만 쓴다.
-  }
 }

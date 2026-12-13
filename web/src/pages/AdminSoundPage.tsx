@@ -4,10 +4,9 @@ import { isAxiosError } from 'axios';
 import { Loader2, Music, Play, Square } from 'lucide-react';
 
 import { fetchSoundStatus, sendSoundCommand, type SoundCommand } from '../api/admin';
+import { AdminGate } from '../components/AdminGate';
 import { Button } from '../components/Button';
 
-// /admin과 같은 저장소 키라서 /admin에서 넣은 토큰을 그대로 쓴다.
-const TOKEN_STORAGE_KEY = 'jaljinaeni.adminToken';
 const DEFAULT_DEVICE_ID = 'mailbox-v0.0.1';
 
 /**
@@ -15,8 +14,10 @@ const DEFAULT_DEVICE_ID = 'mailbox-v0.0.1';
  * 폰·노트북에서 누르면 서버 → WebSocket(sound_command) → 우체통 파이에서 mpg123으로 튼다.
  */
 export function AdminSoundPage() {
-  const [token, setToken] = useState(() => readStoredToken());
-  const [tokenInput, setTokenInput] = useState('');
+  return <AdminGate title="스피커 소리 테스트">{(auth) => <SoundTest token={auth.token} />}</AdminGate>;
+}
+
+function SoundTest({ token }: { token: string }) {
   const [deviceId, setDeviceId] = useState(DEFAULT_DEVICE_ID);
   const [youtubeUrl, setYoutubeUrl] = useState('');
   const [message, setMessage] = useState('');
@@ -25,7 +26,7 @@ export function AdminSoundPage() {
   const statusQuery = useQuery({
     queryKey: ['admin', 'sound', token, deviceId],
     queryFn: () => fetchSoundStatus(token, deviceId),
-    enabled: Boolean(token && deviceId),
+    enabled: Boolean(deviceId),
     refetchInterval: 2_000,
   });
   const connected = statusQuery.data?.connected ?? false;
@@ -42,40 +43,11 @@ export function AdminSoundPage() {
     }
   }
 
-  function handleToken(event: FormEvent) {
-    event.preventDefault();
-    if (!tokenInput.trim()) return;
-    storeToken(tokenInput.trim());
-    setToken(tokenInput.trim());
-  }
-
   function handleYoutube(event: FormEvent) {
     event.preventDefault();
     if (!youtubeUrl.trim()) return;
     send({ action: 'youtube', url: youtubeUrl.trim() });
     setYoutubeUrl('');
-  }
-
-  if (!token) {
-    return (
-      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-5">
-        <h1 className="font-display text-3xl">스피커 소리 테스트</h1>
-        <form onSubmit={handleToken} className="flex flex-col gap-3">
-          <label htmlFor="admin-token" className="font-bold">
-            관리자 토큰
-          </label>
-          <input
-            id="admin-token"
-            type="password"
-            autoComplete="off"
-            value={tokenInput}
-            onChange={(event) => setTokenInput(event.target.value)}
-            className="min-h-12 rounded-field border-2 border-kraft bg-paper px-4 outline-none focus:border-letter-pink"
-          />
-          <Button type="submit">들어가기</Button>
-        </form>
-      </main>
-    );
   }
 
   const unauthorized = isAxiosError(statusQuery.error) && statusQuery.error.response?.status === 401;
@@ -93,7 +65,7 @@ export function AdminSoundPage() {
         />
       </label>
       <p className={connected ? 'font-bold' : 'font-bold text-postbox-red'}>
-        {unauthorized ? '관리자 토큰이 맞지 않아요' : connected ? '● 우체통 연결됨' : '○ 우체통이 서버에 연결돼 있지 않아요'}
+        {unauthorized ? '관리자 권한이 없어요' : connected ? '● 우체통 연결됨' : '○ 우체통이 서버에 연결돼 있지 않아요'}
       </p>
 
       <form onSubmit={handleYoutube} className="flex flex-col gap-2">
@@ -148,20 +120,4 @@ export function AdminSoundPage() {
       </ul>
     </main>
   );
-}
-
-function readStoredToken(): string {
-  try {
-    return sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function storeToken(token: string) {
-  try {
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } catch {
-    // 저장소를 못 쓰는 브라우저면 이번 화면에서만 쓴다.
-  }
 }
