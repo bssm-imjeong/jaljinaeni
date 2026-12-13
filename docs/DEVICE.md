@@ -244,11 +244,11 @@ CUPS·드라이버 설치, 프린터 등록(`lab`), 인쇄 설정 변경, 에이
 리눅스 드라이버가 없는 프린터(Marklife/레터치 HM-24-28, 맥 이름 `YXQ HM-24-28`)는 맥에 연결해 두고 맥이 공유한다.
 파이는 raw 큐로 PDF만 넘기고 변환은 맥 드라이버가 한다.
 
-1. 맥: 시스템 설정 > 일반 > 공유 > **프린터 공유** 켜고 프린터 체크. 맥 터미널 `lpstat -p`로 큐 이름(예: `YXQ_HM_24_28`), `scutil --get LocalHostName`으로 맥 이름 확인. 시연 중엔 `caffeinate -dis`로 잠자기 막기
+1. 맥: 시스템 설정 > 일반 > 공유 > **프린터 공유** 켜고 프린터 체크. 맥 터미널 `lpstat -p`로 큐 이름(예: `YXQ_HM_24_28_2`), `scutil --get LocalHostName`으로 맥 이름 확인. 시연 중엔 `caffeinate -dis`로 잠자기 막기
 2. 파이(두 대 모두):
 
 ```bash
-bash device/scripts/setup_printer.sh --mac imjemin-MacBook-Air.local YXQ_HM_24_28
+bash device/scripts/setup_printer.sh --mac imjemin-ui-MacBookAir.local YXQ_HM_24_28_2
 ```
 
 mDNS(avahi) 설치, 큐 `mac_a4` 등록(`-m raw`, `printer-error-policy=retry-job`), `.env`에 `PRINTER_MODE=cups`·`PRINTER_CUPS_NAME=mac_a4`·`PRINTER_CUPS_HOST=맥주소` 쓰고 에이전트 재시작까지 한다. `.local`이 안 찾아지면 맥 IP를 쓴다.

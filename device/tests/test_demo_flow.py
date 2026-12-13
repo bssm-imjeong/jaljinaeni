@@ -101,7 +101,7 @@ def test_cups_shared_mac_offline_does_not_call_lp(monkeypatch):
     monkeypatch.setattr("agent.printer.shutil.which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr("agent.printer.host_reachable", lambda host: False)
     monkeypatch.setattr("agent.printer.subprocess.run", lambda *a, **k: calls.append(a))
-    printer = CupsPrinter("mac_a4", host="imjemin-MacBook-Air.local")
+    printer = CupsPrinter("mac_a4", host="imjemin-ui-MacBookAir.local")
     assert printer.is_ready() is False
     assert printer.print_image(Image.new("1", (384, 100), 1)).error_code == "printer_offline"
     assert calls == []

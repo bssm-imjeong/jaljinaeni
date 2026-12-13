@@ -4,7 +4,7 @@
 #   bash device/scripts/setup_printer.sh <장치주소>   여러 대거나 네트워크 프린터일 때
 #   bash device/scripts/setup_printer.sh --off        프린터 없이 시연 (PRINTER_MODE=file)
 #   bash device/scripts/setup_printer.sh --mac <맥주소> <맥 큐 이름>
-#                                                     맥이 공유한 프린터 (예: --mac imjemin-MacBook-Air.local YXQ_HM_24_28)
+#                                                     맥이 공유한 프린터 (예: --mac imjemin-ui-MacBookAir.local YXQ_HM_24_28_2)
 #                                                     파이엔 드라이버가 없으니 raw로 PDF만 넘기고 변환은 맥 드라이버가 한다
 # 환경변수: QUEUE=프린터 이름(기본 lab), DRIVER=lpinfo -m 의 드라이버(비우면 자동), ENV_FILE=에이전트 설정 파일
 set -euo pipefail
