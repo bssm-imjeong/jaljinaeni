@@ -5,6 +5,7 @@ import { Printer } from 'lucide-react';
 
 import {
   fetchPrinterStatus,
+  fetchReportedPrintHost,
   sendPrintLayoutCommand,
   sendPrinterCommand,
   type DevicePrinterStatus,
@@ -53,6 +54,13 @@ export function AdminPrinterPage() {
   );
   const [messages, setMessages] = useState<Record<string, string>>({});
   const queryClient = useQueryClient();
+  const reportedQuery = useQuery({
+    queryKey: ['admin', 'print-host', token],
+    queryFn: () => fetchReportedPrintHost(token),
+    enabled: Boolean(token),
+    refetchInterval: 10_000,
+  });
+  const reported = reportedQuery.data?.host ? reportedQuery.data : null;
 
   function handleToken(event: FormEvent) {
     event.preventDefault();
@@ -133,6 +141,33 @@ export function AdminPrinterPage() {
           우체통이 같은 와이파이에 있어야 해요.
         </p>
       </header>
+
+      {reported ? (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-card border-2 border-sage bg-paper p-4">
+          <p>
+            맥이 알려 준 주소: <span className="font-bold">{reported.host}</span> / {reported.queue}
+            <span className="block text-sm text-cocoa-soft">
+              {reported.reported_at ? new Date(reported.reported_at).toLocaleTimeString('ko-KR') : ''} · 우체통이 다른
+              주소를 쓰면 서버가 자동으로 맞춰요
+            </span>
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              DEVICE_IDS.forEach((deviceId) =>
+                updateForm(deviceId, { mode: 'cups', host: reported.host ?? '', queue: reported.queue ?? DEFAULT_QUEUE }),
+              )
+            }
+            className="rounded-field border-2 border-kraft bg-cream px-3 py-2 font-bold"
+          >
+            이 주소로 채우기
+          </button>
+        </section>
+      ) : (
+        <p className="text-sm text-cocoa-soft">
+          맥 자동 알림이 아직 없어요. 맥에서 device/scripts/mac_print_host.sh install 을 하면 주소가 바뀔 때 자동으로 맞춰요.
+        </p>
+      )}
 
       <Button onClick={() => DEVICE_IDS.forEach((deviceId) => apply(deviceId))}>두 대 모두 적용</Button>
 

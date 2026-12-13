@@ -253,6 +253,14 @@ bash device/scripts/setup_printer.sh --mac imjemin-ui-MacBookAir.local YXQ_HM_24
 
 mDNS(avahi) 설치, 큐 `mac_a4` 등록(`-m raw`, `printer-error-policy=retry-job`), `.env`에 `PRINTER_MODE=cups`·`PRINTER_CUPS_NAME=mac_a4`·`PRINTER_CUPS_HOST=맥주소` 쓰고 에이전트 재시작까지 한다. `.local`이 안 찾아지면 맥 IP를 쓴다.
 
+맥 IP는 자동으로 맞춘다. 맥에서 한 번 설치하면 launchd가 맥 IP를 서버에 알리고(`PUT /api/print-host`), 서버가 옛 주소를 쓰는 우체통에 `printer_command`를 보낸다.
+
+```bash
+bash device/scripts/mac_print_host.sh install https://jal.imjemin.co.kr YXQ_HM_24_28_2
+```
+
+처음 설치할 때 출력되는 `PRINT_HOST_TOKEN_HASH=...` 줄을 서버 `server/.env`에 넣고 서버를 다시 띄운다. 토큰은 맥 `~/.config/jaljinaeni/print-host-header`(권한 600)에만 있다. 로그는 `~/.config/jaljinaeni/print-host.log`, 지우기는 `uninstall`.
+
 맥 IP가 바뀌면(학교 와이파이 등) 파이에 들어가지 않고 관리자 화면 `/admin/printer`에서 맥 주소를 고치면 된다. 에이전트가 `lpadmin -p mac_a4 -v ipp://{맥}:631/printers/{큐} -m raw`로 큐를 다시 등록하고 `device/data/printer.json`에 저장한다(재시작해도 유지, `.env`보다 우선). `lpadmin`은 `setup_printer.sh`가 넣은 `lpadmin` 그룹으로 sudo 없이 부르고, 거절되면 `sudo -n lpadmin`으로 한 번 더 해 본다(이 경우 `/etc/sudoers.d/jaljinaeni-lpadmin`에 `ubuntu ALL=(root) NOPASSWD: /usr/sbin/lpadmin`).
 
 같은 화면에서 인쇄 크기(`receipt` 영수증 모양 / `a4` A4 꽉 차게)도 고른다. `print_layout_command`를 받으면 다음 편지부터 바뀌고 `device/data/print_layout.json`에 저장한다(재시작해도 유지, `.env`의 `PRINT_LAYOUT`보다 우선).

@@ -134,3 +134,17 @@ export async function fetchPrinterProblems(adminToken: string): Promise<PrinterP
   });
   return response.data.problems;
 }
+
+/** 맥이 마지막으로 알려 준 프린터 주소 (GET /api/admin/print-host). 아직 없으면 host가 null */
+export interface ReportedPrintHost {
+  host: string | null;
+  queue: string | null;
+  reported_at: string | null;
+}
+
+export async function fetchReportedPrintHost(adminToken: string): Promise<ReportedPrintHost> {
+  const response = await apiClient.get<ReportedPrintHost>('/api/admin/print-host', {
+    headers: { 'X-Admin-Token': adminToken },
+  });
+  return response.data;
+}

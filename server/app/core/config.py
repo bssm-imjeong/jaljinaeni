@@ -63,6 +63,15 @@ class Settings(BaseSettings):
     # 비워 두면 검사하지 않는다 (개발용). 토큰 원문은 서버에 두지 않는다.
     DEVICE_TOKEN_HASHES: str = ""
 
+    # 맥 공유 프린터 주소 자동 맞추기 (PUT /api/print-host). 맥 스크립트 토큰의 sha256 hex. 비우면 끈다
+    PRINT_HOST_TOKEN_HASH: str = ""
+    # 맥이 알려 준 주소로 맞출 우체통 (쉼표 구분)
+    PRINT_HOST_DEVICES: str = "mailbox-a,mailbox-b"
+
+    @property
+    def print_host_device_ids(self) -> set[str]:
+        return {device_id.strip() for device_id in self.PRINT_HOST_DEVICES.split(",") if device_id.strip()}
+
     @property
     def pickup_device_ids(self) -> set[str]:
         return {device_id.strip() for device_id in self.PICKUP_DEVICES.split(",") if device_id.strip()}
