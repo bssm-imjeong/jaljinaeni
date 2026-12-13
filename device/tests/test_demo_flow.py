@@ -9,7 +9,15 @@ from PIL import Image
 from agent.controller import MailboxController
 from agent.hardware import MailboxHardware, PromptPlayer
 from agent.local_api import create_local_api
-from agent.printer import A4_HEIGHT_PX, A4_WIDTH_PX, CupsPrinter, FilePrinter, letter_to_a4_pages, save_a4_pdf
+from agent.printer import (
+    A4_HEIGHT_PX,
+    A4_WIDTH_PX,
+    CupsPrinter,
+    FilePrinter,
+    PrintResult,
+    letter_to_a4_pages,
+    save_a4_pdf,
+)
 from tests.test_local_api import FakeClock, FakePrinter, FakeSender
 
 ORIGIN = "https://jal.imjemin.co.kr"
@@ -115,9 +123,14 @@ def test_cups_shared_mac_online_sends_pdf(monkeypatch, tmp_path):
         stdout = "request id is mac_a4-1"
         stderr = ""
 
+    class Finished:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
-        return Done()
+        return Done() if cmd[0] == "lp" else Finished()
 
     monkeypatch.setattr("agent.printer.shutil.which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr("agent.printer.host_reachable", lambda host: True)
@@ -148,3 +161,95 @@ def test_host_reachable_parses_port(monkeypatch):
     assert printer_module.host_reachable("mac.local")
     assert printer_module.host_reachable("10.0.0.5:8631")
     assert seen == [("mac.local", 631), ("10.0.0.5", 8631)]
+
+
+class FakeCups:
+    """lp는 mac_a4-7을 돌려주고, lpstat은 정해진 횟수만큼 작업이 남아 있다고 답한다."""
+
+    def __init__(self, pending_checks, held=False):
+        self.calls = []
+        self.pending_checks = pending_checks
+        self.held = held
+
+    def __call__(self, cmd, **kwargs):
+        self.calls.append(cmd)
+
+        class Result:
+            returncode = 0
+            stderr = ""
+            stdout = ""
+
+        if cmd[0] == "lp":
+            Result.stdout = "request id is mac_a4-7 (1 file(s))"
+        elif cmd[0] == "lpstat" and self.pending_checks > 0:
+            self.pending_checks -= 1
+            Result.stdout = "mac_a4-7  ubuntu  1000  Sun Dec 13\n"
+            if self.held:
+                Result.stdout += "\tAlerts: job-hold-until-specified\n"
+        return Result()
+
+
+def _cups(monkeypatch, fake, timeout=10.0):
+    now = [0.0]
+
+    def fake_sleep(seconds):
+        now[0] += seconds
+
+    monkeypatch.setattr("agent.printer.shutil.which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr("agent.printer.host_reachable", lambda host: True)
+    monkeypatch.setattr("agent.printer.subprocess.run", fake)
+    return CupsPrinter("mac_a4", host="10.0.0.2", job_timeout=timeout, job_poll=2, sleep=fake_sleep, clock=lambda: now[0])
+
+
+def test_cups_waits_until_job_leaves_queue(monkeypatch):
+    fake = FakeCups(pending_checks=3)
+    result = _cups(monkeypatch, fake).print_image(Image.new("1", (384, 100), 1))
+
+    assert result.ok
+    assert sum(1 for cmd in fake.calls if cmd[0] == "lpstat") == 4
+    assert not any(cmd[0] == "cancel" for cmd in fake.calls)
+
+
+def test_cups_job_stuck_too_long_is_cancelled_and_fails(monkeypatch):
+    fake = FakeCups(pending_checks=1000)
+    result = _cups(monkeypatch, fake, timeout=10).print_image(Image.new("1", (384, 100), 1))
+
+    assert result == PrintResult.failure("printer_offline")
+    assert ["cancel", "mac_a4-7"] in fake.calls
+    assert ["lpstat", "-l", "-W", "not-completed", "-o", "mac_a4"] in fake.calls
+
+
+def test_cups_held_job_is_cancelled_and_fails(monkeypatch):
+    fake = FakeCups(pending_checks=1000, held=True)
+    result = _cups(monkeypatch, fake).print_image(Image.new("1", (384, 100), 1))
+
+    assert result == PrintResult.failure("printer_offline")
+    assert ["cancel", "mac_a4-7"] in fake.calls
+
+
+def test_cups_lpstat_error_is_not_treated_as_printed(monkeypatch):
+    class Broken(FakeCups):
+        def __call__(self, cmd, **kwargs):
+            result = super().__call__(cmd, **kwargs)
+            if cmd[0] == "lpstat":
+                result.returncode = 1
+                result.stdout = ""
+            return result
+
+    fake = Broken(pending_checks=0)
+    result = _cups(monkeypatch, fake, timeout=6).print_image(Image.new("1", (384, 100), 1))
+
+    assert result == PrintResult.failure("printer_offline")
+
+
+def test_other_jobs_in_queue_do_not_block(monkeypatch):
+    class OtherJob(FakeCups):
+        def __call__(self, cmd, **kwargs):
+            result = super().__call__(cmd, **kwargs)
+            if cmd[0] == "lpstat":
+                result.stdout = "mac_a4-70  ubuntu  1000  Sun Dec 13\n\tAlerts: job-hold-until-specified\n"
+            return result
+
+    result = _cups(monkeypatch, OtherJob(pending_checks=0)).print_image(Image.new("1", (384, 100), 1))
+
+    assert result.ok
