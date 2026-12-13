@@ -255,6 +255,8 @@ mDNS(avahi) 설치, 큐 `mac_a4` 등록(`-m raw`, `printer-error-policy=retry-jo
 
 맥 IP가 바뀌면(학교 와이파이 등) 파이에 들어가지 않고 관리자 화면 `/admin/printer`에서 맥 주소를 고치면 된다. 에이전트가 `lpadmin -p mac_a4 -v ipp://{맥}:631/printers/{큐} -m raw`로 큐를 다시 등록하고 `device/data/printer.json`에 저장한다(재시작해도 유지, `.env`보다 우선). `lpadmin`은 `setup_printer.sh`가 넣은 `lpadmin` 그룹으로 sudo 없이 부르고, 거절되면 `sudo -n lpadmin`으로 한 번 더 해 본다(이 경우 `/etc/sudoers.d/jaljinaeni-lpadmin`에 `ubuntu ALL=(root) NOPASSWD: /usr/sbin/lpadmin`).
 
+같은 화면에서 인쇄 크기(`receipt` 영수증 모양 / `a4` A4 꽉 차게)도 고른다. `print_layout_command`를 받으면 다음 편지부터 바뀌고 `device/data/print_layout.json`에 저장한다(재시작해도 유지, `.env`의 `PRINT_LAYOUT`보다 우선).
+
 파이의 `lp`는 맥이 꺼져 있어도 파이 대기열에 넣고 성공을 돌려준다. 그래서 `PRINTER_CUPS_HOST`가 있으면 인쇄 전에 맥 631 포트를 확인하고, 안 닿으면 `printer_offline`으로 실패 처리한다(편지는 `printed`가 안 가서 나중에 다시 온다).
 맥은 켜져 있는데 프린터만 빠져 있으면 맥 대기열에 쌓였다가 다시 꽂으면 나온다.
 

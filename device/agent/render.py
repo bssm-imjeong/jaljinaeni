@@ -1,6 +1,9 @@
 """편지를 감열 프린터용 흑백 이미지로 만든다.
 
-배치는 docs/DESIGN.md 5장(인쇄물)을 따른다.
+배치는 docs/DESIGN.md 5장(인쇄물)을 따른다. 인쇄 크기(layout)는 두 가지다.
+- receipt: 384px 폭 (58mm 감열지 그대로, A4 프린터에서는 4배로 키워 13cm 폭)
+- a4: A4 한 장(300dpi)을 꽉 채운다. 본문 글자 크기를 한 장에 들어가는 가장 큰 크기로 고른다.
+  너무 길면 가장 작은 크기로 여러 장에 나눠 찍는다.
 파이가 없어도 PC에서 돌아가므로 `python -m scripts.render_sample`로 PNG를 먼저 확인할 수 있다.
 """
 
@@ -12,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -28,6 +32,22 @@ QUICK_REPLY_CAPTION_SIZE = 24
 FOOTER_FONT_SIZE = 20
 
 FOOTER_TEXT = "버튼 하나로 전하는 안부"
+
+PrintLayout = Literal["receipt", "a4"]
+PRINT_LAYOUTS: tuple[str, ...] = ("receipt", "a4")
+DEFAULT_PRINT_LAYOUT: PrintLayout = "receipt"
+
+# A4 300dpi. printer.py가 이 폭의 이미지는 키우지 않고 그대로 A4 쪽에 놓는다.
+A4_PAGE_WIDTH = 2480
+A4_PAGE_HEIGHT = 3508
+A4_PAGE_MARGIN = 236  # 약 2cm
+A4_USABLE_HEIGHT = A4_PAGE_HEIGHT - A4_PAGE_MARGIN * 2
+# a4 본문 글자 크기 범위(px, 300dpi). 220px ≈ 18mm, 96px ≈ 8mm
+A4_BODY_MAX_SIZE = 220
+A4_BODY_MIN_SIZE = 96
+A4_QUICK_MAX_SIZE = 400
+A4_QUICK_MIN_SIZE = 160
+A4_FONT_STEP = 8
 
 KST = timezone(timedelta(hours=9), "KST")
 WEEKDAYS = ("월", "화", "수", "목", "금", "토", "일")
@@ -157,84 +177,145 @@ def wrap_by_character(text: str, font: ImageFont.FreeTypeFont, max_width: int) -
     return lines
 
 
+@dataclass(frozen=True)
+class _Style:
+    """인쇄 크기별 치수. unit은 여백·간격 배율이다."""
+
+    width: int
+    margin: int
+    unit: int
+    date_size: int
+    signature_size: int
+    footer_size: int
+    caption_size: int
+    rule_width: int
+    envelope_size: tuple[int, int]
+    envelope_line: int
+    heart_size: int
+
+
+RECEIPT_STYLE = _Style(
+    width=PAPER_WIDTH,
+    margin=SIDE_MARGIN,
+    unit=1,
+    date_size=DATE_FONT_SIZE,
+    signature_size=SIGNATURE_FONT_SIZE,
+    footer_size=FOOTER_FONT_SIZE,
+    caption_size=QUICK_REPLY_CAPTION_SIZE,
+    rule_width=2,
+    envelope_size=(56, 36),
+    envelope_line=3,
+    heart_size=40,
+)
+# 좌우 여백은 이미지 안에 둔다 (A4 쪽 폭 그대로). 위아래 여백은 printer.py가 쪽에 놓을 때 준다.
+A4_STYLE = _Style(
+    width=A4_PAGE_WIDTH,
+    margin=A4_PAGE_MARGIN,
+    unit=4,
+    date_size=84,
+    signature_size=120,
+    footer_size=64,
+    caption_size=96,
+    rule_width=6,
+    envelope_size=(224, 144),
+    envelope_line=10,
+    heart_size=160,
+)
+
+
 class _Canvas:
     """위에서부터 아래로 내려가며 그리는 세로로 긴 캔버스.
 
     높이를 미리 알 수 없어서 넉넉한 높이로 그린 뒤 마지막에 잘라낸다.
+    max_height가 None이면 그리지 않고 높이만 잰다 (a4 글자 크기 고르기).
     """
 
-    def __init__(self, max_height: int) -> None:
-        self.image = Image.new("L", (PAPER_WIDTH, max_height), 255)
-        self.draw = ImageDraw.Draw(self.image)
+    def __init__(self, style: _Style, max_height: int | None) -> None:
+        self.style = style
+        self.image = Image.new("L", (style.width, max_height), 255) if max_height is not None else None
+        self.draw = ImageDraw.Draw(self.image) if self.image is not None else None
         self.y = 0
 
+    @property
+    def content_width(self) -> int:
+        return self.style.width - self.style.margin * 2
+
     def space(self, height: int) -> None:
-        self.y += height
+        self.y += height * self.style.unit
 
     def text(self, text: str, font: ImageFont.FreeTypeFont, align: str = "left", line_height: float = 1.3) -> None:
-        width = font.getlength(text)
-        if align == "center":
-            x = (PAPER_WIDTH - width) / 2
-        elif align == "right":
-            x = PAPER_WIDTH - SIDE_MARGIN - width
-        else:
-            x = SIDE_MARGIN
-        self.draw.text((x, self.y), text, font=font, fill=0)
+        if self.draw is not None:
+            width = font.getlength(text)
+            if align == "center":
+                x = (self.style.width - width) / 2
+            elif align == "right":
+                x = self.style.width - self.style.margin - width
+            else:
+                x = self.style.margin
+            self.draw.text((x, self.y), text, font=font, fill=0)
         self.y += round(font.size * line_height)
 
     def rule(self, dashed: bool = False) -> None:
-        left, right = SIDE_MARGIN, PAPER_WIDTH - SIDE_MARGIN
-        if dashed:
-            for x in range(left, right, 12):
-                self.draw.line((x, self.y, min(x + 6, right), self.y), fill=0, width=2)
-        else:
-            self.draw.line((left, self.y, right, self.y), fill=0, width=2)
-        self.y += 2
+        left, right = self.style.margin, self.style.width - self.style.margin
+        line_width = self.style.rule_width
+        if self.draw is not None:
+            if dashed:
+                dash, gap = 6 * self.style.unit, 12 * self.style.unit
+                for x in range(left, right, gap):
+                    self.draw.line((x, self.y, min(x + dash, right), self.y), fill=0, width=line_width)
+            else:
+                self.draw.line((left, self.y, right, self.y), fill=0, width=line_width)
+        self.y += line_width
 
-    def envelope(self, width: int = 56, height: int = 36) -> None:
+    def envelope(self) -> None:
         """머리말 장식: 가운데에 작은 편지봉투"""
-        left = (PAPER_WIDTH - width) // 2
+        width, height = self.style.envelope_size
+        line = self.style.envelope_line
+        left = (self.style.width - width) // 2
         top, bottom, right = self.y, self.y + height, left + width
-        self.draw.rectangle((left, top, right, bottom), outline=0, width=3)
-        self.draw.line((left, top, left + width // 2, top + height * 3 // 5, right, top), fill=0, width=3)
-        self.y = bottom + 2
+        if self.draw is not None:
+            self.draw.rectangle((left, top, right, bottom), outline=0, width=line)
+            self.draw.line((left, top, left + width // 2, top + height * 3 // 5, right, top), fill=0, width=line)
+        self.y = bottom + 2 * self.style.unit
 
-    def heart(self, size: int) -> None:
+    def heart(self) -> None:
         """폰트에 ♥가 없을 수 있어서 도형으로 그린다."""
-        left = (PAPER_WIDTH - size) // 2
+        size = self.style.heart_size
+        left = (self.style.width - size) // 2
         top = self.y
         radius = size // 4
-        self.draw.ellipse((left, top, left + radius * 2, top + radius * 2), fill=0)
-        self.draw.ellipse((left + size - radius * 2, top, left + size, top + radius * 2), fill=0)
-        self.draw.polygon(
-            [(left, top + radius), (left + size, top + radius), (left + size // 2, top + size)],
-            fill=0,
-        )
+        if self.draw is not None:
+            self.draw.ellipse((left, top, left + radius * 2, top + radius * 2), fill=0)
+            self.draw.ellipse((left + size - radius * 2, top, left + size, top + radius * 2), fill=0)
+            self.draw.polygon(
+                [(left, top + radius), (left + size, top + radius), (left + size // 2, top + size)],
+                fill=0,
+            )
         self.y += size
 
     def finish(self, bottom_padding: int = 24) -> Image.Image:
-        cropped = self.image.crop((0, 0, PAPER_WIDTH, self.y + bottom_padding))
+        if self.image is None:
+            raise RuntimeError("measure-only canvas has no image")
+        cropped = self.image.crop((0, 0, self.style.width, self.y + bottom_padding * self.style.unit))
         # 감열 프린터는 회색을 못 찍으므로 1비트로 바꾼다. 디더링하면 글자 가장자리가 지저분해져서 끈다.
         return cropped.point(lambda value: 0 if value < 160 else 255).convert("1", dither=Image.Dither.NONE)
 
 
-def render_text_letter(letter: PrintableLetter) -> Image.Image:
-    body_font = load_font("body", BODY_FONT_SIZE)
-    lines = wrap_by_character(clean_text(letter.content), body_font, CONTENT_WIDTH)
-    body_line_px = round(BODY_FONT_SIZE * BODY_LINE_HEIGHT)
-    # 받는 사람 호칭 한 줄이 더 들어갈 수 있어서 그만큼 여유를 둔다.
-    canvas = _Canvas(max_height=680 + body_line_px * len(lines))
+def _draw_text_letter(canvas: _Canvas, letter: PrintableLetter, body_font: ImageFont.FreeTypeFont) -> None:
+    style = canvas.style
+    lines = wrap_by_character(clean_text(letter.content), body_font, canvas.content_width)
+    signature_font = load_font("display", style.signature_size)
 
     canvas.space(24)
     canvas.envelope()
     canvas.space(16)
-    canvas.text(format_letter_date(letter.created_at), load_font("body", DATE_FONT_SIZE), align="center")
+    canvas.text(format_letter_date(letter.created_at), load_font("body", style.date_size), align="center")
     canvas.space(8)
     canvas.rule()
     canvas.space(24)
     recipient = clean_text(letter.recipient_title)
     if recipient:
-        canvas.text(f"{recipient}께", load_font("display", SIGNATURE_FONT_SIZE))
+        canvas.text(f"{recipient}께", signature_font)
         canvas.space(12)
     for line in lines:
         canvas.text(line, body_font, line_height=BODY_LINE_HEIGHT)
@@ -243,22 +324,19 @@ def render_text_letter(letter: PrintableLetter) -> Image.Image:
     canvas.space(16)
     sender = " ".join(part for part in (clean_text(letter.sender_title), clean_text(letter.sender_name)) if part)
     if sender:
-        canvas.text(f"{sender} 드림", load_font("display", SIGNATURE_FONT_SIZE), align="right")
+        canvas.text(f"{sender} 드림", signature_font, align="right")
     canvas.space(16)
     canvas.rule(dashed=True)
     canvas.space(10)
-    canvas.text(FOOTER_TEXT, load_font("body", FOOTER_FONT_SIZE), align="center")
-    return canvas.finish()
+    canvas.text(FOOTER_TEXT, load_font("body", style.footer_size), align="center")
 
 
-def render_quick_reply(letter: PrintableLetter) -> Image.Image:
-    phrase_font = load_font("display", QUICK_REPLY_FONT_SIZE)
-    caption_font = load_font("body", QUICK_REPLY_CAPTION_SIZE)
-    phrase_lines = wrap_by_character(clean_text(letter.content), phrase_font, CONTENT_WIDTH)
-    canvas = _Canvas(max_height=500 + QUICK_REPLY_FONT_SIZE * 2 * len(phrase_lines))
+def _draw_quick_reply(canvas: _Canvas, letter: PrintableLetter, phrase_font: ImageFont.FreeTypeFont) -> None:
+    caption_font = load_font("body", canvas.style.caption_size)
+    phrase_lines = wrap_by_character(clean_text(letter.content), phrase_font, canvas.content_width)
 
     canvas.space(24)
-    canvas.heart(40)
+    canvas.heart()
     canvas.space(16)
     for line in phrase_lines:
         canvas.text(line, phrase_font, align="center", line_height=1.25)
@@ -267,11 +345,46 @@ def render_quick_reply(letter: PrintableLetter) -> Image.Image:
     if sender:
         canvas.text(f"{sender}에서", caption_font, align="center")
     canvas.text(format_quick_reply_time(letter.created_at), caption_font, align="center")
+
+
+def _render(style: _Style, draw, letter: PrintableLetter, font: ImageFont.FreeTypeFont) -> Image.Image:
+    """한 번 재서 높이를 알고 그 높이로 그린다."""
+    measure = _Canvas(style, max_height=None)
+    draw(measure, letter, font)
+    canvas = _Canvas(style, max_height=measure.y + 64 * style.unit)
+    draw(canvas, letter, font)
     return canvas.finish()
 
 
-def render_letter(letter: PrintableLetter) -> Image.Image:
-    """편지 종류에 맞는 384px 폭 흑백(1bit) 이미지를 만든다."""
+def _fit_font(kind: str, max_size: int, min_size: int, draw, letter: PrintableLetter) -> ImageFont.FreeTypeFont:
+    """A4 한 장(위아래 여백 제외)에 들어가는 가장 큰 글자 크기. 안 들어가면 가장 작은 크기 (여러 장)."""
+    for size in range(max_size, min_size - 1, -A4_FONT_STEP):
+        font = load_font(kind, size)
+        measure = _Canvas(A4_STYLE, max_height=None)
+        draw(measure, letter, font)
+        if measure.y + 24 * A4_STYLE.unit <= A4_USABLE_HEIGHT:
+            return font
+    return load_font(kind, min_size)
+
+
+def render_text_letter(letter: PrintableLetter, layout: PrintLayout = DEFAULT_PRINT_LAYOUT) -> Image.Image:
+    if layout == "a4":
+        font = _fit_font("body", A4_BODY_MAX_SIZE, A4_BODY_MIN_SIZE, _draw_text_letter, letter)
+        return _render(A4_STYLE, _draw_text_letter, letter, font)
+    return _render(RECEIPT_STYLE, _draw_text_letter, letter, load_font("body", BODY_FONT_SIZE))
+
+
+def render_quick_reply(letter: PrintableLetter, layout: PrintLayout = DEFAULT_PRINT_LAYOUT) -> Image.Image:
+    if layout == "a4":
+        font = _fit_font("display", A4_QUICK_MAX_SIZE, A4_QUICK_MIN_SIZE, _draw_quick_reply, letter)
+        return _render(A4_STYLE, _draw_quick_reply, letter, font)
+    return _render(RECEIPT_STYLE, _draw_quick_reply, letter, load_font("display", QUICK_REPLY_FONT_SIZE))
+
+
+def render_letter(letter: PrintableLetter, layout: PrintLayout = DEFAULT_PRINT_LAYOUT) -> Image.Image:
+    """편지 종류에 맞는 흑백(1bit) 이미지를 만든다. receipt는 384px 폭, a4는 2480px 폭(A4 300dpi)."""
+    if layout not in PRINT_LAYOUTS:
+        raise ValueError(f"unknown print layout: {layout}")
     if letter.type == "quick":
-        return render_quick_reply(letter)
-    return render_text_letter(letter)
+        return render_quick_reply(letter, layout)
+    return render_text_letter(letter, layout)

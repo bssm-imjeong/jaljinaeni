@@ -77,3 +77,9 @@ class AdminTokenChangeRequest(BaseModel):
     """새 관리자 토큰. 추측하기 어렵게 16자 이상, 앞뒤 공백 없이."""
 
     new_token: str = Field(min_length=16, max_length=200, pattern=r"^\S(.*\S)?$")
+
+
+class PrintLayoutCommandRequest(BaseModel):
+    """인쇄 크기. receipt는 58mm 감열지 모양(A4에서는 13cm 폭), a4는 A4 한 장을 꽉 채운다."""
+
+    layout: Literal["receipt", "a4"]

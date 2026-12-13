@@ -70,3 +70,29 @@ def test_printer_status_is_stored_for_admin(client):
         response = client.get("/api/admin/devices/mailbox-a/printer", headers=ADMIN)
 
     assert response.json() == {"connected": True, "status": status}
+
+
+def test_print_layout_command_requires_admin_token(client):
+    assert client.post("/api/admin/devices/mailbox-a/print-layout", json={"layout": "a4"}).status_code == 401
+
+
+@pytest.mark.parametrize("body", [{"layout": "poster"}, {}, {"layout": None}])
+def test_bad_print_layout_is_rejected(client, body):
+    response = client.post("/api/admin/devices/mailbox-a/print-layout", json=body, headers=ADMIN)
+
+    assert response.status_code == 422
+
+
+def test_print_layout_to_offline_device_returns_409(client):
+    response = client.post("/api/admin/devices/mailbox-a/print-layout", json={"layout": "a4"}, headers=ADMIN)
+
+    assert response.status_code == 409
+
+
+def test_connected_device_receives_print_layout_command(client):
+    with client.websocket_connect("/ws/device/mailbox-a") as websocket:
+        response = client.post("/api/admin/devices/mailbox-a/print-layout", json={"layout": "a4"}, headers=ADMIN)
+        message = websocket.receive_json()
+
+    assert response.json() == {"sent": True}
+    assert message == {"event": "print_layout_command", "data": {"layout": "a4"}}

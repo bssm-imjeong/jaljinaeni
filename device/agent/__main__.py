@@ -11,7 +11,7 @@ from typing import Any
 
 import uvicorn
 
-from agent.config import DEVICE_DIR, PRINTER_SETTINGS_PATH, Config, load_config
+from agent.config import DEVICE_DIR, PRINT_LAYOUT_PATH, PRINTER_SETTINGS_PATH, Config, load_config
 from agent.controller import MailboxController
 from agent.local_api import create_local_api
 from agent.hardware import SOUNDS_CACHE_DIR, MailboxHardware
@@ -46,7 +46,7 @@ async def main() -> None:
         config.device_id, config.printer_mode, config.mock_hardware,
     )
 
-    controller = MailboxController(create_printer(config))
+    controller = MailboxController(create_printer(config), print_layout=config.print_layout)
     hardware = MailboxHardware(
         controller,
         use_gpio=not config.mock_hardware,
@@ -65,6 +65,9 @@ async def main() -> None:
         host=config.printer_cups_host,
         queue=config.printer_cups_queue,
         cups_options=parse_cups_options(config.printer_cups_options),
+        layout=config.print_layout,
+        set_layout=controller.set_print_layout,
+        layout_path=PRINT_LAYOUT_PATH,
     )
     sound = SoundPlayer()
     background_tasks: set[asyncio.Task[None]] = set()
@@ -81,6 +84,9 @@ async def main() -> None:
             task = asyncio.create_task(printer_setup.handle_command(data, connection.send))
             background_tasks.add(task)
             task.add_done_callback(background_tasks.discard)
+            return
+        if event == "print_layout_command":
+            await printer_setup.handle_layout_command(data, connection.send)
             return
         await controller.handle_server_event(event, data)
 
