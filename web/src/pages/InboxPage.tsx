@@ -43,7 +43,7 @@ function InboxContent() {
 
   const allLetters = lettersQuery.data.pages.flatMap((page) => page.letters);
   const letters = filter === 'all' ? allLetters : allLetters.filter((letter) => letter.direction === filter);
-  const pairName = deviceQuery.data?.pair?.name;
+  const pairName = deviceQuery.data?.letter_destination?.name;
   const recipientName = pairName ? ownerOfMailbox(pairName) : null;
 
   return (

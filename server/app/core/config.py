@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # 받기 QR에 넣는 웹 주소 (끝에 / 없이)
     PUBLIC_WEB_URL: str = "https://jal.imjemin.co.kr"
 
+    # 시연 모드 (docs/SPEC.md F1). true면 편지를 짝이 아니라 QR을 찍은 그 우체통에서 인쇄한다.
+    PRINT_AT_SCANNED_MAILBOX: bool = False
+
     # 장치 토큰 (docs/SPEC.md F8). "mailbox-a:<sha256 hex>,mailbox-b:<sha256 hex>"
     # 비워 두면 검사하지 않는다 (개발용). 토큰 원문은 서버에 두지 않는다.
     DEVICE_TOKEN_HASHES: str = ""

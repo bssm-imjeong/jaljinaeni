@@ -47,9 +47,9 @@ function WriteLetter({ me }: { me: Me }) {
     return <DeviceErrorScreen error={relationshipsQuery.error} onRetry={() => relationshipsQuery.refetch()} />;
   }
 
-  // 편지는 내 우체통(QR로 등록한 우체통)의 짝, 곧 상대 우체통으로 간다.
-  const pair = deviceQuery.data.pair;
-  if (pair === null) {
+  // 편지는 보통 내 우체통의 짝으로 간다. 서버가 시연 모드면 QR을 찍은 내 우체통으로 간다.
+  const destination = deviceQuery.data.letter_destination;
+  if (destination === null) {
     return <NoPairScreen deviceId={deviceId} />;
   }
 
@@ -57,8 +57,8 @@ function WriteLetter({ me }: { me: Me }) {
     <LetterForm
       deviceId={deviceId}
       senderName={me.user.nickname ?? me.user.name}
-      mailboxName={pair.name}
-      isMailboxOnline={pair.online}
+      mailboxName={destination.name}
+      isMailboxOnline={destination.online}
       relationships={relationshipsQuery.data}
     />
   );
@@ -68,7 +68,7 @@ interface LetterFormProps {
   deviceId: string;
   /** 내 닉네임. 서버도 이 이름으로 보낸다. */
   senderName: string;
-  /** 편지가 인쇄되는 상대 우체통 */
+  /** 편지가 인쇄되는 우체통 */
   mailboxName: string;
   isMailboxOnline: boolean;
   /** 받는 사람 후보. 비어 있으면 호칭 없이 보낸다. */
