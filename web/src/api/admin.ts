@@ -36,6 +36,23 @@ export async function fetchDeviceErrors(adminToken: string, limit = 100): Promis
   return response.data.errors;
 }
 
+/** 시연 모드: 켜면 편지가 짝이 아니라 QR을 찍은 그 우체통에서 인쇄된다 (/api/admin/demo-mode) */
+export async function fetchDemoMode(adminToken: string): Promise<boolean> {
+  const response = await apiClient.get<{ enabled: boolean }>('/api/admin/demo-mode', {
+    headers: adminHeaders(adminToken),
+  });
+  return response.data.enabled;
+}
+
+export async function setDemoMode(adminToken: string, enabled: boolean): Promise<boolean> {
+  const response = await apiClient.put<{ enabled: boolean }>(
+    '/api/admin/demo-mode',
+    { enabled },
+    { headers: adminHeaders(adminToken) },
+  );
+  return response.data.enabled;
+}
+
 /** 관리자 토큰 바꾸기 (PUT /api/admin/token). 성공하면 이전 토큰은 바로 못 쓴다. */
 export async function changeAdminToken(adminToken: string, newToken: string): Promise<void> {
   await apiClient.put('/api/admin/token', { new_token: newToken }, { headers: adminHeaders(adminToken) });

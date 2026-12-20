@@ -88,6 +88,12 @@ class PrintLayoutCommandRequest(BaseModel):
     paper: Literal["a4", "roll", "narrow57", "narrow37"] | None = None
 
 
+class DemoMode(BaseModel):
+    """시연 모드. 켜면 편지가 짝이 아니라 QR을 찍은 그 우체통에서 인쇄된다."""
+
+    enabled: bool
+
+
 class PrinterProblemResponse(BaseModel):
     device_id: str
     # 끊기기 시작한 시각

@@ -3,8 +3,8 @@ from sqlalchemy.orm import Session
 
 from app.auth import service as auth_service
 from app.auth.dependencies import get_current_user, require_device_member
-from app.core.config import settings
 from app.core.database import get_db
+from app.devices import demo_mode
 from app.letters import delivery, service
 from app.letters.model import Letter
 from app.letters.schemas import LetterCreate, LetterListItem, LetterListResponse, LetterResponse
@@ -77,7 +77,7 @@ def to_list_item(letter: Letter, device_id: str) -> LetterListItem:
     letter_data = LetterResponse.model_validate(letter).model_dump()
     direction = "sent" if letter.from_device == device_id else "received"
     # 시연 모드에서는 편지를 쓴 사람과 버튼을 누른 우체통이 같은 우체통이라, 버튼 답장을 받은 편지로 보여준다.
-    if settings.PRINT_AT_SCANNED_MAILBOX and letter.type == "quick":
+    if letter.type == "quick" and demo_mode.is_enabled():
         direction = "received"
     return LetterListItem(**letter_data, direction=direction)
 
