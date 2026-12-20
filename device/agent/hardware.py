@@ -16,7 +16,8 @@
 - 부품 하나가 안 잡혀도(배선 전 등) 나머지는 그대로 쓴다.
 
 동작
-- 편지 인쇄 완료 → 깃발 올림 → LED 켬 → 부저 두 번 → 안내음 letter_from_<보낸 사람>(없으면 letter_arrived) → 종이 센서 지켜보기 시작
+- 편지를 받음 → 깃발 올림 → LED 켬 → 부저 두 번 → 안내음 letter_from_<보낸 사람>(없으면 letter_arrived). 인쇄와 동시에 한다
+- 편지 인쇄 완료 → 종이 센서 지켜보기 시작
 - 버튼 누름 → 서버로 답장(controller) → 부저 한 번 → 안 읽은 편지가 없으면 깃발 내림, LED 끔 → 안내음 reply_<코드>
 - 안 읽은 편지가 없을 때 답장 버튼 → 보내지 않음 → 안내음 no_letter ("아직 온 편지가 없어요")
 - 종이를 꺼냄(센서) → 서버로 read(source: sensor) → 깃발 내림, LED 끔 → 안내음 read_done
@@ -45,7 +46,7 @@ logger = logging.getLogger(__name__)
 SOUNDS_DIR = Path(__file__).resolve().parent.parent / "assets" / "sounds"
 # 서버에서 받은 보낸 사람 이름 안내음 (agent/sender_voice.py)
 SOUNDS_CACHE_DIR = SOUNDS_DIR / "cache"
-# 인쇄가 끝났는데 이름 안내음을 아직 받는 중이면 이만큼만 기다린다(초)
+# 안내음을 틀 차례인데 이름 안내음을 아직 받는 중이면 이만큼만 기다린다(초)
 SENDER_VOICE_WAIT_SECONDS = 3.0
 
 BUTTON_PINS = {"thanks": 5, "love": 6, "miss": 13}
@@ -243,12 +244,13 @@ class MailboxHardware:
         self._buttons: list[Any] = []
         self.paper_watcher = PaperRemovalWatcher()
         self._paper_task: asyncio.Task[None] | None = None
+        # 편지 도착 알림. 끝날 때까지 참조를 들고 있어야 중간에 사라지지 않는다
+        self._announce_tasks: set[asyncio.Task[None]] = set()
 
     def attach(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._controller.on_letter_printed = self._on_letter_printed
-        if self._voice_cache is not None:
-            self._controller.on_letter_received = self._on_letter_received
+        self._controller.on_letter_received = self._on_letter_received
         self._controller.on_pressed = self._on_pressed
         if self._use_gpio:
             self._setup_gpio()
@@ -339,7 +341,7 @@ class MailboxHardware:
         self.set_led(False)
         await self.set_flag(False)
 
-    async def _on_letter_printed(self, data: dict[str, Any]) -> None:
+    async def _announce_letter(self, data: dict[str, Any]) -> None:
         # docs/DEVICE.md 3장: 깃발 올림, LED 켬, 부저, 음성 순서
         await self.set_flag(True)
         self.set_led(True)
@@ -347,17 +349,32 @@ class MailboxHardware:
         if self._buzzer is not None:
             # 부저 소리가 끝난 뒤 음성을 낸다. 부저가 없으면 바로 낸다
             await asyncio.sleep(BUZZER_TO_VOICE_DELAY)
-        if self._voice_cache is not None:
-            await self._voice_cache.wait(sound_name_for_sender(data.get("sender_name")), SENDER_VOICE_WAIT_SECONDS)
+        sender_sound = sound_name_for_sender(data.get("sender_name"))
+        if self._voice_cache is not None and self._sounds.find(sender_sound) is None:
+            await self._voice_cache.wait(sender_sound, SENDER_VOICE_WAIT_SECONDS)
+        if not self._controller.has_unread:
+            # 알리는 사이에 이미 읽거나 답장했다. 답장 안내음을 끊지 않고, 올린 깃발은 다시 내린다
+            await self._show_no_letter_if_all_read()
+            return
         self._sounds.play(self._letter_sound(data))
+
+    async def _on_letter_printed(self, data: dict[str, Any]) -> None:
         # 시연 편지(종이 없이 화면에만 나옴)는 센서로 볼 종이가 없다
         if self._paper_sensor is not None and not data.get("demo"):
             self.paper_watcher.arm(self._clock())
 
     def _on_letter_received(self, data: dict[str, Any]) -> None:
-        """인쇄 전에 보낸 사람 이름 안내음을 받기 시작한다."""
+        """편지를 받자마자 알린다. 인쇄가 기다리지 않게 따로 돌린다."""
         if self._voice_cache is not None:
             self._voice_cache.prefetch(sound_name_for_sender(data.get("sender_name")), data)
+        task = asyncio.create_task(self._announce_letter(data))
+        self._announce_tasks.add(task)
+        task.add_done_callback(self._announce_done)
+
+    def _announce_done(self, task: asyncio.Task[None]) -> None:
+        self._announce_tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("letter announcement failed", exc_info=task.exception())
 
     def _letter_sound(self, data: dict[str, Any]) -> str:
         """보낸 사람 이름 안내음이 있으면 그것, 없으면 기본 도착 안내음."""

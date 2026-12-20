@@ -49,7 +49,7 @@ export GPIOZERO_PIN_FACTORY=lgpio
 ```
           new_letter 수신
  [대기] ───────────────────> [편지 있음]
-   ^      인쇄 → 깃발 올림       │
+   ^      깃발 올림, 인쇄 시작    │
    │      LED 켬 → 소리         │
    └────────────────────────────┘
       종이 꺼냄(센서) 또는 버튼
@@ -57,14 +57,14 @@ export GPIOZERO_PIN_FACTORY=lgpio
 ```
 
 - 대기: 깃발 내림, LED 꺼짐
-- 편지 있음: 깃발 올림, LED 켜짐. 이 상태에서 편지가 더 오면 인쇄만 하고 소리를 다시 낸다.
+- 편지 있음: 깃발 올림, LED 켜짐. 이 상태에서 편지가 더 오면 인쇄하고 소리를 다시 낸다.
 
 ### new_letter를 받았을 때
 
-1. 화면에 편지를 바로 띄우고 큐에 넣는다. 인쇄는 한 번에 하나씩 한다.
+1. 화면에 편지를 바로 띄우고 큐에 넣는다. 인쇄는 한 번에 하나씩 한다. 인쇄와 동시에 깃발 올림, LED 켬, 부저, 음성 순서로 알린다.
 2. `render.py`로 384px 폭 이미지를 만든다.
 3. `printer.py`로 인쇄하고 여백을 더 낸다.
-4. 성공하면 깃발 올림, LED 켬, 부저, 음성 순서로 실행하고 `printed`를 보낸다. 인쇄되는 동안 이미 읽거나 답장했으면 `printed`와 `read`만 보낸다.
+4. 성공하면 `printed`를 보내고 종이 센서를 보기 시작한다. 인쇄되는 동안 이미 읽거나 답장했으면 `printed`와 `read`만 보낸다.
 5. 실패하면 `error`를 보내고 30초 뒤 다시 시도한다. 3번 실패하면 멈춘다.
 
 ### 버튼을 눌렀을 때
@@ -305,7 +305,7 @@ bash device/scripts/mac_print_host.sh install https://jal.imjemin.co.kr YXQ_HM_2
 ### 버튼·LED·안내음 (`agent/hardware.py`)
 
 - 아케이드 버튼 GPIO5/6/13 → 고마워/사랑해/보고싶어 답장. 화면 버튼과 같은 3초 쿨다운.
-- 편지 인쇄 끝 → LED(GPIO23) 켬 + `letter_arrived` 안내음. 답장하면 LED 끔 + `reply_*` 안내음.
+- 편지를 받음 → LED(GPIO23) 켬 + `letter_arrived` 안내음. 답장하면 LED 끔 + `reply_*` 안내음.
 - 안내음은 `device/assets/sounds/` (README 참고). 배선 확인: `python -m scripts.test_gpio`
 
 ### 시연 (서버·프린터 없이)

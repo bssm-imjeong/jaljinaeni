@@ -96,7 +96,7 @@ Response `200`: `GET /api/auth/me`와 같은 모양
 
 - 가입하거나 닉네임을 바꾸면 서버가 TTS 서버(`TTS_API_URL`)에 "<이름>님에게서 편지가 왔어요. 우체통을 확인해 주세요."를 요청하고, 끝나면 `VOICES_DIR/<user_id>.wav`로 저장한다. 상태는 `users.voice_state`.
 - `new_letter`를 보낼 때 보낸 사용자의 `voice_state`가 `done`이고 `voice_name`이 편지의 `sender_name`과 같으면 `sender_voice_url`을 넣는다.
-- 우체통은 인쇄 전에 그 링크로 받아 `assets/sounds/cache/letter_from_<이름>.wav`에 둔다 (하루 지나면 다시 받음). 인쇄 뒤 이 파일이 있으면 틀고, 없으면 `letter_arrived`를 튼다.
+- 우체통은 편지를 받자마자 그 링크로 받아 `assets/sounds/cache/letter_from_<이름>.wav`에 둔다 (하루 지나면 다시 받음). 알릴 때 이 파일이 있으면 틀고, 없으면 `letter_arrived`를 튼다.
 - `TTS_API_KEY`가 비면 기능을 끈다. 실패(429 등)는 `failed`로 두고 로그만 남긴다. 다시 만들려면 이름을 바꾼다.
 
 ## 관계 (편지 주고받는 사람과 호칭)
