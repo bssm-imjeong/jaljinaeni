@@ -18,6 +18,7 @@ from agent.hardware import SOUNDS_CACHE_DIR, MailboxHardware
 from agent.sender_voice import SenderVoiceCache, http_base_from_ws
 from agent.printer import CupsPrinter, EscposPrinter, FilePrinter, Printer, parse_cups_options
 from agent.printer_setup import PrinterSetup
+from agent.self_test import SelfTest
 from agent.sound import SoundPlayer, run_sound_command
 from agent.ws_client import ServerConnection
 
@@ -72,6 +73,7 @@ async def main() -> None:
         paper=config.print_paper,
     )
     sound = SoundPlayer()
+    self_test = SelfTest(controller, hardware)
     background_tasks: set[asyncio.Task[None]] = set()
 
     async def on_server_event(event: str, data: dict[str, Any]) -> None:
@@ -84,6 +86,12 @@ async def main() -> None:
         if event == "printer_command":
             # lpadmin을 기다리는 동안 다른 이벤트를 막지 않게 따로 돌린다
             task = asyncio.create_task(printer_setup.handle_command(data, connection.send))
+            background_tasks.add(task)
+            task.add_done_callback(background_tasks.discard)
+            return
+        if event == "self_test_command":
+            # 인쇄가 끝날 때까지 다른 이벤트를 막지 않게 따로 돌린다
+            task = asyncio.create_task(self_test.run(data.get("test_id"), connection.send))
             background_tasks.add(task)
             task.add_done_callback(background_tasks.discard)
             return

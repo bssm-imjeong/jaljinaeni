@@ -75,6 +75,9 @@ PICKUP_USER_SHOW_SECONDS = 30
 # "누가 보내세요?"를 기다리는 시간(초). 지나면 고르지 않은 채로 보낸다 (docs/SPEC.md)
 REPLY_CHOOSE_SECONDS = 10
 
+# 화면이 2초마다 로컬 API를 부른다. 이만큼(초) 안 불렀으면 화면이 안 떠 있는 것이다
+SCREEN_OPEN_SECONDS = 10
+
 
 # 편지를 이미지로 만들지 못했다 (폰트 없음 등). 인쇄 오류 코드는 printer.py
 ERROR_RENDER_FAILED = "render_failed"
@@ -123,6 +126,10 @@ class MailboxController:
         self._send: SendEvent = _no_op_send
         self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self._waiting_ids: set[int] = set()
+        # 편지와 테스트 종이가 한 번에 하나씩 인쇄되게 한다
+        self._print_lock = asyncio.Lock()
+        # 화면이 마지막으로 상태를 물어본 시각 (local_api /status)
+        self._screen_seen_at: float | None = None
         self._printed_ids: OrderedDict[int, None] = OrderedDict()
         self.on_letter_printed: Callable[[dict[str, Any]], Awaitable[None]] | None = None
         # 새 편지를 받아 화면에 띄울 때 (인쇄 전). 깃발·LED·소리로 알린다. 인쇄를 막지 않게 바로 돌아와야 한다
@@ -400,10 +407,35 @@ class MailboxController:
             return ERROR_RENDER_FAILED, _describe_error(error)
 
         self._remember_image(data["id"], image)
-        result: PrintResult = await asyncio.to_thread(self._printer.print_image, image)
+        async with self._print_lock:
+            result: PrintResult = await asyncio.to_thread(self._printer.print_image, image)
         if result.ok:
             return None, None
         return result.error_code, None
+
+    # ---- 관리자 테스트 (self_test.py) ----
+
+    def note_screen_poll(self) -> None:
+        self._screen_seen_at = self._clock()
+
+    @property
+    def screen_open(self) -> bool:
+        return self._screen_seen_at is not None and self._clock() - self._screen_seen_at < SCREEN_OPEN_SECONDS
+
+    def show_test_letter(self, data: dict[str, Any]) -> None:
+        """테스트 편지를 화면에 띄운다. 답장 버튼을 눌러도 가족에게 답장이 가지 않게 답장할 편지로 세지 않는다."""
+        had_letter_to_reply = self._has_letter_to_reply
+        self._remember_unread(data)
+        self._has_letter_to_reply = had_letter_to_reply
+
+    async def print_test_letter(self, data: dict[str, Any]) -> str | None:
+        """테스트 종이를 한 번만 인쇄한다. 성공하면 None, 실패하면 오류 코드. 실패해도 다시 하거나 남겨 두지 않는다."""
+        error_code, _ = await self._render_and_print(data)
+        return error_code
+
+    def hide_letter(self, letter_id: int) -> None:
+        """서버에 읽음을 보내지 않고 화면에서만 내린다."""
+        self._unread_letters = [letter for letter in self._unread_letters if letter["id"] != letter_id]
 
     def _remember_printed(self, letter_id: int) -> None:
         self._printed_ids[letter_id] = None

@@ -8,6 +8,7 @@ import { getErrorStatus } from '../api/client';
 import { AdminGate } from '../components/AdminGate';
 import { AdminTokenChangeForm } from '../components/AdminTokenChangeForm';
 import { DemoModeSwitch } from '../components/DemoModeSwitch';
+import { SelfTestPanel } from '../components/SelfTestPanel';
 
 const REFRESH_MS = 30_000;
 
@@ -113,6 +114,7 @@ function ErrorList({ token, onTokenChanged, onLogout }: ErrorListProps) {
       {tokenChanged && <Notice tone="ok">관리자 토큰을 바꿨어요. 이제 새 토큰으로 들어와야 해요.</Notice>}
 
       <DemoModeSwitch token={token} />
+      <SelfTestPanel token={token} />
 
       {printerProblemsQuery.data && printerProblemsQuery.data.length > 0 && (
         <PrinterProblems problems={printerProblemsQuery.data} />

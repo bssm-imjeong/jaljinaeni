@@ -365,6 +365,13 @@ Response `200`: `{ "via": "google", "email": "me@example.com" }` 또는 `{ "via"
 - Response `200`: `{ "enabled": true }`
 - 저장 위치: `DEMO_MODE_FILE`(기본 `data/admin/demo_mode.json`, 루트 compose의 `admin` 볼륨). 파일이 있으면 `.env`의 `PRINT_AT_SCANNED_MAILBOX`보다 우선
 
+### POST · GET /api/admin/devices/{device_id}/self-test (관리자)
+
+우체통이 바로 쓸 수 있는 상태인지 시험한다 (`/admin`의 [테스트]). [관리자 인증](#관리자-인증) 필요(401).
+
+- POST: 우체통에 `self_test_command`를 보낸다. Response `200`: `{ "test_id": "…" }`. 우체통이 연결돼 있지 않으면 `409`
+- GET: `{ "connected": true, "status": <마지막 self_test_status 또는 null> }`. `status.test_id`가 POST가 준 값과 같으면 이번 결과다. 서버 메모리에만 둔다
+
 ### GET /api/admin/device-errors (관리자)
 
 [관리자 인증](#관리자-인증) 필요. 우체통이 3번 다시 해도 안 돼서 포기한 오류를 최신순으로 돌려준다.
@@ -475,6 +482,8 @@ Response `200`: `{"problems": [{"device_id", "since", "host", "error"}]}` (오�
 | `printer_command` | 서버 → 우체통 | `{ "mode": "cups", "host": "192.168.0.12", "queue": "YXQ_HM_24_28_2" }` (`file`이면 `host`·`queue` 없음) | 관리자 프린터 설정. 우체통이 CUPS 큐 `mac_a4`를 `lpadmin`으로 다시 등록하고 프린터를 바꿔 끼운다. 설정은 파이 `device/data/printer.json`에 저장(.env보다 우선) |
 | `print_layout_command` | 서버 → 우체통 | `{ "layout": "a4", "paper": "roll" }` (`paper` 없으면 그대로) | 관리자 인쇄 크기. 다음 편지부터 바뀐다. 파이 `device/data/print_layout.json`에 저장(.env `PRINT_LAYOUT`보다 우선). 결과는 `printer_status` |
 | `printer_status` | 우체통 → 서버 | `{ "mode", "host", "queue", "layout": "a4", "paper": "roll", "ok": true, "reachable": true, "error": null, "updated_at": "…Z" }` | `printer_command`·`print_layout_command` 결과, `hello` 직후 한 번, 그리고 맥에 닿는지(`reachable`)가 바뀔 때(30초마다 확인). `reachable`은 맥 631 포트에 닿는지(맥 주소가 없으면 `null`). 실패하면 `ok: false`, 이전 프린터를 그대로 쓴다 |
+| `self_test_command` | 서버 → 우체통 | `{ "test_id": "…" }` | 관리자 [테스트]. 편지가 온 것처럼 화면·깃발·LED·부저·안내음을 움직이고 테스트 종이를 한 장 인쇄한다. 편지는 저장하지 않는다 |
+| `self_test_status` | 우체통 → 서버 | `{ "test_id", "running": true, "steps": [{ "name", "state", "detail" }] }` | 항목이 끝날 때마다. `name`: `screen`·`printer`·`sound`·`flag`·`led`·`buzzer`·`buttons`, `state`: `running`·`ok`·`failed`, `detail`: 실패 코드 |
 | `letters_waiting` | 서버 → 우체통 | `{ "count": 2 }` | 공공장소 우체통(`PICKUP_DEVICES`)에만. 편지가 저장될 때, `hello` 때(`new_letter` 대신), `printed` 처리 뒤. 내용과 보낸 사람은 보내지 않는다 |
 | `pickup_start` | 우체통 → 서버 | `{}` | 화면 [편지 받기]. 공공장소 우체통이 아니면 무시하고 로그 |
 | `pickup_code` | 서버 → 우체통 | `{ "url": "https://jal.imjemin.co.kr/pickup/…", "expires_at": "…Z" }` | 화면에 QR로 띄운다. 코드 값은 로그에 남기지 않는다 |

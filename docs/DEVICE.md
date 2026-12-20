@@ -308,6 +308,14 @@ bash device/scripts/mac_print_host.sh install https://jal.imjemin.co.kr YXQ_HM_2
 - 편지를 받음 → LED(GPIO23) 켬 + `letter_arrived` 안내음. 답장하면 LED 끔 + `reply_*` 안내음.
 - 안내음은 `device/assets/sounds/` (README 참고). 배선 확인: `python -m scripts.test_gpio`
 
+### 전원 켠 뒤 테스트 (`agent/self_test.py`)
+
+관리자 화면 `/admin`의 우체통 [테스트]를 누르면 편지가 온 것처럼 화면·깃발·LED·부저·안내음을 움직이고 테스트 종이를 한 장 인쇄한다. 5초 뒤 원래대로 돌아간다.
+
+- 화면: 키오스크가 10초 안에 로컬 API를 불렀는지 본다. 프린터: 인쇄 작업이 끝났는지 본다. 소리: 재생 프로그램이 오류 없이 끝났는지 본다 (볼륨이 0인 것은 모른다).
+- 깃발·LED·부저·버튼: 핀을 열었는지만 본다. 선이 빠진 것은 모르므로 눈과 귀로 확인한다.
+- 테스트 편지는 서버에 저장하지 않고, 그동안 답장 버튼을 눌러도 가족에게 가지 않는다. 인쇄에 실패해도 다시 하지 않는다.
+
 ### 시연 (서버·프린터 없이)
 
 ```bash
