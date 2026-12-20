@@ -127,6 +127,16 @@ class PromptPlayer:
         self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
 
+    async def finished_ok(self, timeout: float = 15.0) -> bool:
+        """방금 튼 소리가 오류 없이 끝났는지. 스피커 장치를 못 열면 aplay·mpg123이 오류로 끝난다."""
+        proc = self._proc
+        if proc is None:
+            return False
+        try:
+            return await asyncio.to_thread(proc.wait, timeout) == 0
+        except subprocess.TimeoutExpired:
+            return False
+
     def stop(self) -> None:
         if self._proc and self._proc.poll() is None:
             self._proc.terminate()
@@ -245,7 +255,7 @@ class MailboxHardware:
         self.paper_watcher = PaperRemovalWatcher()
         self._paper_task: asyncio.Task[None] | None = None
         # 편지 도착 알림. 끝날 때까지 참조를 들고 있어야 중간에 사라지지 않는다
-        self._announce_tasks: set[asyncio.Task[None]] = set()
+        self._announce_tasks: set[asyncio.Task[bool]] = set()
 
     def attach(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -341,7 +351,8 @@ class MailboxHardware:
         self.set_led(False)
         await self.set_flag(False)
 
-    async def _announce_letter(self, data: dict[str, Any]) -> None:
+    async def _announce_letter(self, data: dict[str, Any]) -> bool:
+        """깃발·LED·부저·안내음으로 알린다. 안내음을 틀었으면 True"""
         # docs/DEVICE.md 3장: 깃발 올림, LED 켬, 부저, 음성 순서
         await self.set_flag(True)
         self.set_led(True)
@@ -355,13 +366,29 @@ class MailboxHardware:
         if not self._controller.has_unread:
             # 알리는 사이에 이미 읽거나 답장했다. 답장 안내음을 끊지 않고, 올린 깃발은 다시 내린다
             await self._show_no_letter_if_all_read()
-            return
-        self._sounds.play(self._letter_sound(data))
+            return False
+        return self._sounds.play(self._letter_sound(data))
 
     async def _on_letter_printed(self, data: dict[str, Any]) -> None:
         # 시연 편지(종이 없이 화면에만 나옴)는 센서로 볼 종이가 없다
         if self._paper_sensor is not None and not data.get("demo"):
             self.paper_watcher.arm(self._clock())
+
+    def connected_parts(self) -> dict[str, bool]:
+        """GPIO 부품별로 핀을 열었는지. 선이 빠진 것까지는 알 수 없다."""
+        return {
+            "flag": self._flag is not None,
+            "led": self._led is not None,
+            "buzzer": self._buzzer is not None,
+            "buttons": len(self._buttons) == len(BUTTON_PINS),
+        }
+
+    async def announce_test_letter(self, data: dict[str, Any]) -> bool:
+        """편지가 온 것처럼 알린다 (관리자 테스트). 안내음이 끝까지 나왔으면 True"""
+        return await self._announce_letter(data) and await self._sounds.finished_ok()
+
+    async def settle_after_test(self) -> None:
+        await self._show_no_letter_if_all_read()
 
     def _on_letter_received(self, data: dict[str, Any]) -> None:
         """편지를 받자마자 알린다. 인쇄가 기다리지 않게 따로 돌린다."""
@@ -371,7 +398,7 @@ class MailboxHardware:
         self._announce_tasks.add(task)
         task.add_done_callback(self._announce_done)
 
-    def _announce_done(self, task: asyncio.Task[None]) -> None:
+    def _announce_done(self, task: asyncio.Task[bool]) -> None:
         self._announce_tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
             logger.error("letter announcement failed", exc_info=task.exception())

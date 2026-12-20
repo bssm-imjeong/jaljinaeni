@@ -1,4 +1,5 @@
 import logging
+from uuid import uuid4
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
@@ -16,6 +17,8 @@ from app.admin.schemas import (
     PrinterCommandRequest,
     PrinterCommandResponse,
     PrinterStatusResponse,
+    SelfTestStartResponse,
+    SelfTestStatusResponse,
     SoundCommandRequest,
     SoundCommandResponse,
     SoundStatusResponse,
@@ -26,7 +29,7 @@ from app.core.database import get_db
 from app.users.model import User
 from app.devices import demo_mode, printer_health
 from app.print_host import service as print_host_service
-from app.devices.connection_manager import connection_manager, printer_status, sound_status
+from app.devices.connection_manager import connection_manager, printer_status, self_test_status, sound_status
 
 logger = logging.getLogger(__name__)
 
@@ -225,6 +228,35 @@ async def send_print_layout_command(device_id: str, request: PrintLayoutCommandR
     if not sent:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="우체통이 서버에 연결돼 있지 않아요.")
     return PrinterCommandResponse(sent=True)
+
+
+@router.post(
+    "/devices/{device_id}/self-test",
+    response_model=SelfTestStartResponse,
+    summary="우체통 테스트 시작 (관리자)",
+    dependencies=[Depends(require_admin)],
+    responses={409: {"description": "우체통이 연결돼 있지 않음"}},
+)
+async def start_self_test(device_id: str) -> SelfTestStartResponse:
+    """우체통에 self_test_command를 보낸다. 우체통이 화면·프린터·소리 등을 시험하고 self_test_status로 알려 준다."""
+    test_id = uuid4().hex
+    sent = await connection_manager.send_event(device_id, "self_test_command", {"test_id": test_id})
+    if not sent:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="우체통이 서버에 연결돼 있지 않아요.")
+    return SelfTestStartResponse(test_id=test_id)
+
+
+@router.get(
+    "/devices/{device_id}/self-test",
+    response_model=SelfTestStatusResponse,
+    summary="우체통 테스트 결과 (관리자)",
+    dependencies=[Depends(require_admin)],
+)
+def get_self_test_status(device_id: str) -> SelfTestStatusResponse:
+    return SelfTestStatusResponse(
+        connected=connection_manager.is_connected(device_id),
+        status=self_test_status.get(device_id),
+    )
 
 
 @router.get(

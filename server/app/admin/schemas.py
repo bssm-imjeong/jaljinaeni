@@ -67,6 +67,17 @@ class PrinterStatusResponse(BaseModel):
     status: dict[str, Any] | None
 
 
+class SelfTestStartResponse(BaseModel):
+    # 이번 테스트 번호. 상태의 test_id와 같으면 이번 테스트 결과다
+    test_id: str
+
+
+class SelfTestStatusResponse(BaseModel):
+    connected: bool
+    # 우체통이 마지막으로 보낸 self_test_status (test_id, running, steps). 아직 없으면 null
+    status: dict[str, Any] | None
+
+
 class SoundStatusResponse(BaseModel):
     connected: bool
     # 우체통이 마지막으로 보낸 상태 (files, playing, current, volume, error, busy). 아직 없으면 null

@@ -53,6 +53,38 @@ export async function setDemoMode(adminToken: string, enabled: boolean): Promise
   return response.data.enabled;
 }
 
+export type SelfTestStepName = 'screen' | 'printer' | 'sound' | 'flag' | 'led' | 'buzzer' | 'buttons';
+
+/** 우체통 테스트 (/api/admin/devices/{id}/self-test) */
+export interface SelfTestStatus {
+  test_id: string;
+  running: boolean;
+  steps: { name: SelfTestStepName; state: 'running' | 'ok' | 'failed'; detail: string | null }[];
+}
+
+export interface SelfTestStatusResponse {
+  connected: boolean;
+  status: SelfTestStatus | null;
+}
+
+/** 테스트를 시작하고 이번 테스트 번호를 돌려준다 */
+export async function startSelfTest(adminToken: string, deviceId: string): Promise<string> {
+  const response = await apiClient.post<{ test_id: string }>(
+    `/api/admin/devices/${encodeURIComponent(deviceId)}/self-test`,
+    null,
+    { headers: adminHeaders(adminToken) },
+  );
+  return response.data.test_id;
+}
+
+export async function fetchSelfTestStatus(adminToken: string, deviceId: string): Promise<SelfTestStatusResponse> {
+  const response = await apiClient.get<SelfTestStatusResponse>(
+    `/api/admin/devices/${encodeURIComponent(deviceId)}/self-test`,
+    { headers: adminHeaders(adminToken) },
+  );
+  return response.data;
+}
+
 /** 관리자 토큰 바꾸기 (PUT /api/admin/token). 성공하면 이전 토큰은 바로 못 쓴다. */
 export async function changeAdminToken(adminToken: string, newToken: string): Promise<void> {
   await apiClient.put('/api/admin/token', { new_token: newToken }, { headers: adminHeaders(adminToken) });

@@ -162,6 +162,7 @@ def create_local_api(
 
     @app.get("/status", response_model=StatusResponse)
     def status() -> StatusResponse:
+        controller.note_screen_poll()
         return StatusResponse(
             device_id=device_id,
             connected=is_connected(),

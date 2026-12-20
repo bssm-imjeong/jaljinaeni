@@ -55,3 +55,6 @@ sound_status: dict[str, dict[str, Any]] = {}
 
 # 프린터 설정 (관리자 /admin/printer): 우체통이 마지막으로 보낸 printer_status (메모리에만 둔다)
 printer_status: dict[str, dict[str, Any]] = {}
+
+# 우체통 테스트 (관리자 /admin [테스트]): 우체통이 마지막으로 보낸 self_test_status (메모리에만 둔다)
+self_test_status: dict[str, dict[str, Any]] = {}
