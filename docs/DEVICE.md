@@ -61,10 +61,10 @@ export GPIOZERO_PIN_FACTORY=lgpio
 
 ### new_letter를 받았을 때
 
-1. 큐에 넣는다. 인쇄는 한 번에 하나씩 한다.
+1. 화면에 편지를 바로 띄우고 큐에 넣는다. 인쇄는 한 번에 하나씩 한다.
 2. `render.py`로 384px 폭 이미지를 만든다.
 3. `printer.py`로 인쇄하고 여백을 더 낸다.
-4. 성공하면 깃발 올림, LED 켬, 부저, 음성 순서로 실행하고 `printed`를 보낸다.
+4. 성공하면 깃발 올림, LED 켬, 부저, 음성 순서로 실행하고 `printed`를 보낸다. 인쇄되는 동안 이미 읽거나 답장했으면 `printed`와 `read`만 보낸다.
 5. 실패하면 `error`를 보내고 30초 뒤 다시 시도한다. 3번 실패하면 멈춘다.
 
 ### 버튼을 눌렀을 때
@@ -73,7 +73,7 @@ export GPIOZERO_PIN_FACTORY=lgpio
 2. 부저를 짧게 한 번 울려서 눌렸다는 걸 알려준다.
 3. "편지 있음" 상태였으면 깃발을 내리고 LED를 끈다.
 4. 3초 동안은 다시 눌러도 무시한다. 답장 버튼끼리, 읽음끼리 따로 센다. 종이를 꺼내(센서 읽음) 바로 답장을 눌러도 답장은 간다.
-5. 답장할 편지(인쇄된 뒤 아직 답장 안 한 편지)가 없으면 답장 버튼은 서버에 보내지 않는다. 부저·깃발·LED 없이 안내음 `no_letter`("아직 온 편지가 없어요")만 낸다 (SPEC F4).
+5. 답장할 편지(받은 뒤 아직 답장 안 한 편지)가 없으면 답장 버튼은 서버에 보내지 않는다. 부저·깃발·LED 없이 안내음 `no_letter`("아직 온 편지가 없어요")만 낸다 (SPEC F4).
 
 서버가 `quick_reply`를 받으면 읽음 처리도 같이 하므로 `read`를 따로 보내지 않는다.
 
@@ -331,7 +331,7 @@ curl -X POST localhost:8765/demo/letter -H 'Content-Type: application/json' \
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/` | 살아 있는지. `{"ok": true, "device_id": "mailbox-a"}` |
-| GET | `/status` | `connected`(서버 연결), `printer_ok`, `print_failed`(마지막 인쇄 실패), `waiting_letter_count`(인쇄 기다리는 편지 수), `unread_letters`(인쇄했고 안 읽은 편지, 오래된 순), `last_quick_reply`(마지막 버튼 답장 `{reply, pressed_at}`), `printer_mode`, `join_qr`(가족 연결 QR이 있는지), `residents`(어르신 `[{id, name}]`, 서버 `device_info`), `pending_reply`("누가 보내세요?" 고르는 중인 답장 `{reply, seconds_left}` 또는 `null`) |
+| GET | `/status` | `connected`(서버 연결), `printer_ok`, `print_failed`(마지막 인쇄 실패), `waiting_letter_count`(인쇄 기다리는 편지 수), `unread_letters`(도착했고 안 읽은 편지, 오래된 순. 인쇄가 끝나기 전에도 들어 있다), `last_quick_reply`(마지막 버튼 답장 `{reply, pressed_at}`), `printer_mode`, `join_qr`(가족 연결 QR이 있는지), `residents`(어르신 `[{id, name}]`, 서버 `device_info`), `pending_reply`("누가 보내세요?" 고르는 중인 답장 `{reply, seconds_left}` 또는 `null`) |
 | POST | `/quick-reply` | `{"reply": "thanks" \| "love" \| "miss"}` → 서버에 `quick_reply`. 어르신이 2명 이상이면 바로 안 보내고 `choosing` |
 | POST | `/quick-reply/sender` | `{"resident_id": 2 \| null}` "누가 보내세요?"에서 고른 어르신으로 보낸다. `null`은 "다 같이"(우체통 이름). 고르는 중인 답장이 없으면 `409`, 이 우체통 어르신이 아니면 `400` |
 | POST | `/read` | "다 읽었어요" → 서버에 `read` (`source: button`) |
@@ -343,6 +343,7 @@ curl -X POST localhost:8765/demo/letter -H 'Content-Type: application/json' \
 - 버튼 응답은 `{"result": "sent" | "queued" | "ignored" | "choosing" | "no_letter"}`. `queued`는 연결이 없어 모아 둔 것(최대 10개), `ignored`는 3초 안에 또 누른 것, `choosing`은 누가 보내는지 고르는 중인 것, `no_letter`는 답장할 편지가 없어 보내지 않은 것이다 (화면에 "아직 온 편지가 없어요"를 3초 보여준다).
 - "누가 보내세요?" (docs/SPEC.md): 어르신이 2명 이상이면 답장 버튼(아케이드·화면)을 눌러도 10초 동안 보내지 않고 화면에서 고르기를 기다린다. 부저와 소리는 바로 난다. 10초가 지나면 `resident_id` 없이 보내고, 그사이 다른 답장을 누르면 앞 답장을 먼저 그대로 보낸다. 어르신이 1명이면 묻지 않고 그 사람으로, `device_info`를 아직 못 받았으면 묻지 않고 바로 보낸다.
 - 답장이나 읽음을 누르면 `unread_letters`가 비워진다. 서버도 그 우체통이 받은 편지를 모두 읽음으로 바꾼다.
+- 인쇄가 끝나기 전에 답장이나 읽음을 누르면, 인쇄가 끝나 `printed`를 보낸 뒤 `read`를 한 번 더 보낸다. 서버는 인쇄된 편지만 읽음으로 바꾸기 때문이다.
 - `unread_letters`는 에이전트 메모리에만 있다. 에이전트를 다시 켜면 비어 있다.
 - 화면이 2~3초마다 `/status`를 불러서 "편지가 왔어요" 화면을 띄운다.
 - CORS: `LOCAL_API_ALLOWED_ORIGINS`(기본 `https://jal.imjemin.co.kr`, `http://localhost:18080`, `http://localhost:5173`)에서 온 요청만 응답을 읽을 수 있다.

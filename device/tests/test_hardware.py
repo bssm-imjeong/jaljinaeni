@@ -166,7 +166,11 @@ def _letter(letter_id=1):
 
 
 async def _print(controller, letter):
-    await controller._print_with_retry(letter)
+    # 받아서 인쇄가 끝날 때까지 (run_print_worker와 같은 순서)
+    await controller._enqueue_letter(letter)
+    data = await controller._queue.get()
+    await controller._print_with_retry(data)
+    controller._waiting_ids.discard(data["id"])
 
 
 async def test_letter_arrival_raises_flag_then_led_buzzer_voice(mailbox):

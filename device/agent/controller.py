@@ -1,7 +1,7 @@
 """서버 이벤트를 우체통 동작으로 잇는다 (docs/DEVICE.md 3장).
 
 new_letter를 받으면:
-1. 큐에 넣고 한 번에 하나씩 인쇄한다 (인쇄 중 새 편지가 와도 순서대로).
+1. 화면에 바로 띄우고(`unread_letters`), 큐에 넣어 한 번에 하나씩 인쇄한다 (인쇄 중 새 편지가 와도 순서대로).
 2. render.py로 이미지를 만들고 printer로 인쇄한다.
 3. 성공하면 `printed`를 보낸다.
 4. 실패하면 `error`를 보내고 30초 뒤 다시 한다. 3번 실패하면 그 편지는 멈춘다.
@@ -15,6 +15,8 @@ LED, 소리, 아케이드 버튼은 hardware.py가 붙인다. 인쇄가 끝나�
 - `press_read`: `read`(`source: button`)를 보낸다.
 - 둘 다 3초 안에 다시 누르면 무시하고, 연결이 없으면 모아 뒀다가 다시 붙으면 보낸다 (ws_client.py).
 - 누르면 "편지 있음" 상태(`unread_letters`)를 비운다.
+- 인쇄가 끝나기 전에 누르면 서버는 아직 인쇄 안 된 그 편지를 읽음으로 바꾸지 않는다.
+  그래서 인쇄가 끝나 `printed`를 보낸 다음 `read`를 한 번 더 보낸다.
 
 어르신이 2명 이상이면 (서버가 hello 뒤에 `device_info`로 알려 준다) 답장 버튼을 눌러도 바로 보내지 않는다.
 화면에 "누가 보내세요?"가 뜨고(`pending_reply`), 이름을 고르면(`choose_reply_sender`) `resident_id`를 붙여 보낸다.
@@ -132,9 +134,12 @@ class MailboxController:
         self._clock = clock
         # 종류(quick_reply / read)별 마지막으로 받아들인 누름 시각
         self._last_press_at: dict[str, float] = {}
-        # 인쇄했지만 아직 안 읽은 편지 (화면 표시용). 에이전트를 다시 켜면 비어 있다.
+        # 도착했지만 아직 안 읽은 편지 (화면 표시용). 인쇄를 기다리지 않고 받자마자 넣는다.
+        # 에이전트를 다시 켜면 비어 있다.
         self._unread_letters: list[dict[str, Any]] = []
-        # 아직 답장하지 않은 편지가 있는지. 인쇄하면 켜고 답장을 보내면 끈다. 읽음(종이 꺼냄)으로는 끄지 않는다.
+        # 인쇄가 끝나기 전에 화면에서 읽거나 답장한 편지. 인쇄 뒤 서버에 읽음을 다시 알린다.
+        self._read_before_print: set[int] = set()
+        # 아직 답장하지 않은 편지가 있는지. 편지를 받으면 켜고 답장을 보내면 끈다. 읽음(종이 꺼냄)으로는 끄지 않는다.
         # 꺼져 있으면 답장 버튼은 보내지 않는다 (PRESS_NO_LETTER).
         self._has_letter_to_reply = False
         # 마지막으로 보낸 버튼 답장 {"reply", "pressed_at"} (화면의 "지난 답장")
@@ -282,7 +287,7 @@ class MailboxController:
             return
         if letter_id in self._printed_ids:
             logger.info("letter %s already printed; resending printed", letter_id)
-            await self._send("printed", {"letter_id": letter_id})
+            await self._report_printed(letter_id)
             return
         if letter_id in self._waiting_ids:
             logger.info("letter %s already queued", letter_id)
@@ -292,6 +297,9 @@ class MailboxController:
         logger.info("queued letter %s (type=%s)", letter_id, data.get("type"))
         if self.on_letter_received is not None:
             self.on_letter_received(data)
+        # 인쇄(약 8초)를 기다리지 않고 화면에 바로 띄운다. 이미 읽은 편지를 다시 인쇄하는 거면 띄우지 않는다.
+        if letter_id not in self._read_before_print:
+            self._remember_unread(data)
         await self._queue.put(data)
 
     async def run_print_worker(self) -> None:
@@ -320,12 +328,15 @@ class MailboxController:
                 self._print_error_code = None
                 self._failed_letters.pop(letter_id, None)
                 self._remember_printed(letter_id)
-                self._remember_unread(data)
                 logger.info("printed letter %s", letter_id)
                 # 시연 편지(local_api /demo/letter)는 서버에 없는 편지라 알리지 않는다
-                if not data.get("demo"):
-                    await self._send("printed", {"letter_id": letter_id})
-                if self.on_letter_printed is not None:
+                already_read = letter_id in self._read_before_print
+                if data.get("demo"):
+                    self._read_before_print.discard(letter_id)
+                else:
+                    await self._report_printed(letter_id)
+                # 인쇄되는 동안 이미 읽었으면 깃발과 안내음으로 다시 알리지 않는다
+                if self.on_letter_printed is not None and not already_read:
                     await self.on_letter_printed(data)
                 return
 
@@ -350,6 +361,16 @@ class MailboxController:
         self._failed_letters[letter_id] = data
         logger.error("giving up letter %s after %d attempts; will retry when printer is ready", letter_id, self._print_attempts)
 
+    async def _report_printed(self, letter_id: int) -> None:
+        """`printed`를 보낸다. 인쇄가 끝나기 전에 읽은 편지면 이어서 `read`도 보낸다.
+
+        연결이 끊겨 printed를 못 보냈으면 read도 미룬다. 다시 붙으면 서버가 같은 편지를 또 보내서 여기로 온다.
+        """
+        sent = await self._send("printed", {"letter_id": letter_id})
+        if sent and letter_id in self._read_before_print:
+            self._read_before_print.discard(letter_id)
+            await self._send("read", {"source": "button"}, buffer_if_offline=True)
+
     async def watch_printer(self, interval: float = PRINTER_WATCH_SECONDS) -> None:
         """멈춘 편지가 있으면 interval마다 프린터를 확인하고, 준비되면 다시 인쇄한다.
 
@@ -371,14 +392,15 @@ class MailboxController:
     async def _render_and_print(self, data: dict[str, Any]) -> tuple[str | None, str | None]:
         """성공하면 (None, None), 실패하면 (오류 코드, 설명)"""
         try:
-            image = render_letter(PrintableLetter.from_event_data(data), self._print_layout)
+            # 이미지를 만드는 동안에도 화면(local_api)이 바로 바뀌게 다른 스레드에서 한다
+            image = await asyncio.to_thread(render_letter, PrintableLetter.from_event_data(data), self._print_layout)
         except Exception as error:
             logger.exception("cannot render letter %s", data["id"])
             return ERROR_RENDER_FAILED, _describe_error(error)
 
+        self._remember_image(data["id"], image)
         result: PrintResult = await asyncio.to_thread(self._printer.print_image, image)
         if result.ok:
-            self._remember_image(data["id"], image)
             return None, None
         return result.error_code, None
 
@@ -404,6 +426,8 @@ class MailboxController:
 
     def _remember_unread(self, data: dict[str, Any]) -> None:
         self._has_letter_to_reply = True
+        if any(letter["id"] == data["id"] for letter in self._unread_letters):
+            return
         self._unread_letters.append(
             {
                 "id": data["id"],
@@ -415,9 +439,21 @@ class MailboxController:
         )
         del self._unread_letters[:-REMEMBERED_UNREAD_LETTERS]
 
+    def _clear_unread(self, only_printed: bool = False) -> None:
+        """읽음·답장을 눌렀다. 아직 인쇄가 안 끝난 편지는 따로 기억해 둔다.
+
+        only_printed: 종이를 꺼낸 것이면 인쇄된 편지만 읽은 것이다. 아직 인쇄 중인 편지는 화면에 남긴다.
+        """
+        not_printed = (self._waiting_ids | self._failed_letters.keys()) - self._printed_ids.keys()
+        if only_printed:
+            self._unread_letters = [letter for letter in self._unread_letters if letter["id"] in not_printed]
+            return
+        self._read_before_print |= not_printed
+        self._unread_letters.clear()
+
     @property
     def unread_letters(self) -> list[dict[str, Any]]:
-        """인쇄됐고 아직 안 읽은 편지. 오래된 순서다."""
+        """도착했고 아직 안 읽은 편지 (인쇄 중인 편지도 있다). 오래된 순서다."""
         return list(self._unread_letters)
 
     @property
@@ -456,7 +492,7 @@ class MailboxController:
     async def press_quick_reply(self, reply: str) -> str:
         """답장 버튼 (아케이드·화면). PRESS_SENT / PRESS_QUEUED / PRESS_IGNORED / PRESS_CHOOSING / PRESS_NO_LETTER 를 돌려준다.
 
-        답장할 편지(인쇄된 뒤 아직 답장 안 한 편지)가 없으면 보내지 않고 PRESS_NO_LETTER
+        답장할 편지(받은 뒤 아직 답장 안 한 편지)가 없으면 보내지 않고 PRESS_NO_LETTER
         ("아직 온 편지가 없어요" 안내음). 쿨다운과 지난 답장은 그대로다.
 
         어르신이 2명 이상이면 PRESS_CHOOSING을 돌려주고, 화면에서 고르거나 10초가 지나면 보낸다.
@@ -481,7 +517,7 @@ class MailboxController:
         label = f"quick_reply:{reply}"
 
         if len(self._residents) >= 2:
-            self._unread_letters.clear()
+            self._clear_unread()
             self._pending_reply = {"reply": reply, "deadline": self._clock() + self._reply_choose_seconds}
             self._pending_reply_task = asyncio.create_task(self._send_pending_reply_after_timeout())
             logger.info("button quick_reply waiting for sender choice (%d residents)", len(self._residents))
@@ -562,7 +598,7 @@ class MailboxController:
 
     async def _send_press(self, event: str, data: dict[str, Any], label: str) -> str:
         # 답장이나 읽음 버튼을 누르면 서버가 이 우체통이 받은 편지를 모두 읽음으로 바꾼다.
-        self._unread_letters.clear()
+        self._clear_unread(only_printed=data.get("source") == "sensor")
         sent = await self._send(event, data, buffer_if_offline=True)
         logger.info("button %s %s", event, "sent" if sent else "queued (offline)")
         await self._notify_pressed(label)

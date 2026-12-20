@@ -329,7 +329,7 @@ interface LetterArrivedScreenProps {
 }
 
 function LetterArrivedScreen({ letters, paperImageUrl, ownerName, isPressing, onRead, onReply }: LetterArrivedScreenProps) {
-  // 가장 최근 편지를 보여준다. 종이로는 모두 인쇄돼 있다.
+  // 가장 최근 편지를 보여준다. 종이는 아직 인쇄 중일 수 있다.
   const latest = letters[letters.length - 1];
   const isQuick = latest.type === 'quick';
   const [paperFailedUrl, setPaperFailedUrl] = useState<string | null>(null);
