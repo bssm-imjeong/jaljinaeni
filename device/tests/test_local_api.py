@@ -190,7 +190,8 @@ async def test_failed_letter_waits_until_paper_retry():
 
     assert controller.print_failed is True
     assert controller.waiting_letter_count == 1
-    assert controller.unread_letters == []
+    # 인쇄를 못 해도 편지는 받았다. 화면은 "종이가 다 떨어졌어요"를 먼저 보여준다
+    assert [letter["id"] for letter in controller.unread_letters] == [8]
 
     assert await controller.retry_failed_letters() == 1
     assert controller.print_failed is False
