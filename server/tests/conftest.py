@@ -12,6 +12,7 @@ os.environ["ALERT_CHECK_SECONDS"] = "0"
 os.environ["ADMIN_TOKEN"] = "test-admin-token"
 # 관리자 화면에서 바꾼 토큰은 테스트마다 지우는 임시 파일에 둔다.
 os.environ["ADMIN_TOKEN_FILE"] = str(Path(_db_dir) / "admin_token.json")
+os.environ["DEMO_MODE_FILE"] = str(Path(_db_dir) / "demo_mode.json")
 os.environ["SESSION_SECRET"] = "test-session-secret"
 # 맥 주소 알리기 토큰 "test-print-host-token"의 sha256
 os.environ["PRINT_HOST_TOKEN_HASH"] = hashlib.sha256(b"test-print-host-token").hexdigest()
@@ -34,6 +35,7 @@ from seed import seed  # noqa: E402
 @pytest.fixture(autouse=True)
 def fresh_db():
     Path(os.environ["ADMIN_TOKEN_FILE"]).unlink(missing_ok=True)
+    Path(os.environ["DEMO_MODE_FILE"]).unlink(missing_ok=True)
     Base.metadata.drop_all(bind=engine)
     init_db()
     seed()

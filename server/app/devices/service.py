@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import utc_now
+from app.devices import demo_mode
 from app.devices.model import Device, DeviceMember, Resident
 from app.letters.model import Letter
 
@@ -15,7 +16,7 @@ def get_device(db: Session, device_id: str) -> Device | None:
 
 def letter_destination_id(my_device: Device) -> str | None:
     """웹에서 쓴 편지가 인쇄될 우체통. 보통은 짝이고, 시연 모드면 QR을 찍은 그 우체통이다 (docs/SPEC.md F1)."""
-    if settings.PRINT_AT_SCANNED_MAILBOX:
+    if demo_mode.is_enabled():
         return my_device.id
     return my_device.pair_id
 

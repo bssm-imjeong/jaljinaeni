@@ -63,6 +63,8 @@ class Settings(BaseSettings):
 
     # 시연 모드 (docs/SPEC.md F1). true면 편지를 짝이 아니라 QR을 찍은 그 우체통에서 인쇄한다.
     PRINT_AT_SCANNED_MAILBOX: bool = False
+    # 관리자 화면에서 켜고 끈 시연 모드. 파일이 있으면 PRINT_AT_SCANNED_MAILBOX보다 우선한다
+    DEMO_MODE_FILE: str = "data/admin/demo_mode.json"
 
     # 장치 토큰 (docs/SPEC.md F8). "mailbox-a:<sha256 hex>,mailbox-b:<sha256 hex>"
     # 비워 두면 검사하지 않는다 (개발용). 토큰 원문은 서버에 두지 않는다.

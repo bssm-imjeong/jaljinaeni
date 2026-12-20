@@ -7,6 +7,7 @@ from app.admin import service, token_store
 from app.admin.schemas import (
     AdminMeResponse,
     AdminTokenChangeRequest,
+    DemoMode,
     DeviceErrorListResponse,
     DeviceErrorResponse,
     PrinterProblemListResponse,
@@ -23,7 +24,7 @@ from app.auth.session import SESSION_COOKIE_NAME, read_session_user_id
 from app.core.config import settings
 from app.core.database import get_db
 from app.users.model import User
-from app.devices import printer_health
+from app.devices import demo_mode, printer_health
 from app.print_host import service as print_host_service
 from app.devices.connection_manager import connection_manager, printer_status, sound_status
 
@@ -107,6 +108,34 @@ def change_admin_token(request: AdminTokenChangeRequest) -> Response:
         logger.exception("관리자 토큰을 저장하지 못했어요.")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="새 토큰을 저장하지 못했어요.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/demo-mode",
+    response_model=DemoMode,
+    summary="시연 모드 상태 (관리자)",
+    dependencies=[Depends(require_admin)],
+    responses={401: {"description": "관리자 아님"}},
+)
+def get_demo_mode() -> DemoMode:
+    return DemoMode(enabled=demo_mode.is_enabled())
+
+
+@router.put(
+    "/demo-mode",
+    response_model=DemoMode,
+    summary="시연 모드 켜고 끄기 (관리자)",
+    dependencies=[Depends(require_admin)],
+    responses={401: {"description": "관리자 아님"}},
+)
+def change_demo_mode(request: DemoMode) -> DemoMode:
+    """다음 편지부터 바로 적용된다. 서버를 다시 켜도 남는다."""
+    try:
+        demo_mode.set_enabled(request.enabled)
+    except OSError:
+        logger.exception("시연 모드를 저장하지 못했어요.")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="시연 모드를 저장하지 못했어요.")
+    return DemoMode(enabled=demo_mode.is_enabled())
 
 
 @router.get(
