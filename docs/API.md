@@ -407,7 +407,7 @@ Response `204`
 
 인쇄 크기 바꾸기 (`/admin/printer`). [관리자 인증](#관리자-인증) 필요(401). 서버는 저장하지 않고 우체통에 `print_layout_command`로 보낸다.
 
-Request: `{ "layout": "a4", "paper": "roll" }` — `layout`은 `receipt`(58mm 감열지 모양, A4 프린터에서는 13cm 폭) 또는 `a4`(A4 한 장 꽉 차게). `paper`(선택)는 `a4`(A4 낱장) 또는 `roll`(A4 폭 롤지, 편지 길이만큼만). 없으면 우체통의 지금 용지 그대로
+Request: `{ "layout": "a4", "paper": "roll" }` — `layout`은 `receipt`(58mm 감열지 모양, A4 프린터에서는 13cm 폭) 또는 `a4`(A4 한 장 꽉 차게). `paper`(선택)는 `a4`(A4 낱장) · `roll`(A4 폭 롤지, 편지 길이만큼만) · `narrow57` · `narrow37`(프린터 가운데에 넣은 57mm · 37mm 감열 롤) 중 하나. 없으면 우체통의 지금 용지 그대로
 
 Response `200`: `{ "sent": true }`
 

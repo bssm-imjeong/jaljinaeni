@@ -84,8 +84,8 @@ export type PrinterCommand = { mode: 'cups'; host: string; queue: string } | { m
 /** 인쇄 크기: receipt = 58mm 감열지 모양(A4에서는 13cm 폭), a4 = A4 한 장 꽉 차게 */
 export type PrintLayout = 'receipt' | 'a4';
 
-/** 용지: a4 = A4 낱장, roll = A4 폭 롤지(내용 길이만큼만 쓴다) */
-export type PrintPaper = 'a4' | 'roll';
+/** 용지: a4 = A4 낱장, roll = A4 폭 롤지(내용 길이만큼만 쓴다), narrow57·narrow37 = 프린터 가운데에 넣은 57mm·37mm 감열 롤 */
+export type PrintPaper = 'a4' | 'roll' | 'narrow57' | 'narrow37';
 
 /** 우체통이 마지막으로 알려 준 프린터 상태 */
 export interface DevicePrinterStatus {
