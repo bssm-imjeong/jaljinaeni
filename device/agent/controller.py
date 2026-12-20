@@ -7,7 +7,8 @@ new_letter를 받으면:
 4. 실패하면 `error`를 보내고 30초 뒤 다시 한다. 3번 실패하면 그 편지는 멈춘다.
    서버에는 printed_at이 비어 있으므로 다음 재연결(hello) 때 다시 받는다.
 
-LED, 소리, 아케이드 버튼은 hardware.py가 붙인다. 인쇄가 끝나면 `on_letter_printed`, 버튼이 눌려
+LED, 소리, 아케이드 버튼은 hardware.py가 붙인다. 편지를 받으면 바로 `on_letter_received`(깃발·LED·소리),
+인쇄가 끝나면 `on_letter_printed`(종이 센서), 버튼이 눌려
 서버로 보내지면 `on_pressed`를 부른다. 인쇄한 편지 이미지(PNG)는 `letter_image(id)`로 화면에 보여준다.
 
 화면 버튼(로컬 API, local_api.py)이 누르면:
@@ -124,7 +125,7 @@ class MailboxController:
         self._waiting_ids: set[int] = set()
         self._printed_ids: OrderedDict[int, None] = OrderedDict()
         self.on_letter_printed: Callable[[dict[str, Any]], Awaitable[None]] | None = None
-        # 편지를 받아 인쇄 대기열에 넣을 때 (인쇄 전). 보낸 사람 안내음 미리 받기에 쓴다
+        # 새 편지를 받아 화면에 띄울 때 (인쇄 전). 깃발·LED·소리로 알린다. 인쇄를 막지 않게 바로 돌아와야 한다
         self.on_letter_received: Callable[[dict[str, Any]], None] | None = None
         # 버튼(아케이드·화면)이 눌려서 보냈거나 모아 뒀을 때. 인자는 "quick_reply:love" / "read"
         self.on_pressed: Callable[[str], Awaitable[None]] | None = None
@@ -295,11 +296,11 @@ class MailboxController:
         self._waiting_ids.add(letter_id)
         # 편지 본문은 로그에 남기지 않는다.
         logger.info("queued letter %s (type=%s)", letter_id, data.get("type"))
-        if self.on_letter_received is not None:
-            self.on_letter_received(data)
-        # 인쇄(약 8초)를 기다리지 않고 화면에 바로 띄운다. 이미 읽은 편지를 다시 인쇄하는 거면 띄우지 않는다.
-        if letter_id not in self._read_before_print:
-            self._remember_unread(data)
+        # 인쇄(약 8초)를 기다리지 않고 화면에 바로 띄우고 소리로 알린다.
+        # 이미 읽은 편지나 이미 알린 편지를 다시 인쇄하는 거면(종이를 넣은 뒤 등) 또 알리지 않는다.
+        if letter_id not in self._read_before_print and self._remember_unread(data):
+            if self.on_letter_received is not None:
+                self.on_letter_received(data)
         await self._queue.put(data)
 
     async def run_print_worker(self) -> None:
@@ -335,7 +336,7 @@ class MailboxController:
                     self._read_before_print.discard(letter_id)
                 else:
                     await self._report_printed(letter_id)
-                # 인쇄되는 동안 이미 읽었으면 깃발과 안내음으로 다시 알리지 않는다
+                # 인쇄되는 동안 이미 읽었으면 종이를 꺼내는지 볼 필요가 없다
                 if self.on_letter_printed is not None and not already_read:
                     await self.on_letter_printed(data)
                 return
@@ -424,10 +425,11 @@ class MailboxController:
     def has_unread(self) -> bool:
         return bool(self._unread_letters)
 
-    def _remember_unread(self, data: dict[str, Any]) -> None:
+    def _remember_unread(self, data: dict[str, Any]) -> bool:
+        """화면에 띄울 편지로 넣는다. 이미 떠 있는 편지면 False"""
         self._has_letter_to_reply = True
         if any(letter["id"] == data["id"] for letter in self._unread_letters):
-            return
+            return False
         self._unread_letters.append(
             {
                 "id": data["id"],
@@ -438,6 +440,7 @@ class MailboxController:
             }
         )
         del self._unread_letters[:-REMEMBERED_UNREAD_LETTERS]
+        return True
 
     def _clear_unread(self, only_printed: bool = False) -> None:
         """읽음·답장을 눌렀다. 아직 인쇄가 안 끝난 편지는 따로 기억해 둔다.

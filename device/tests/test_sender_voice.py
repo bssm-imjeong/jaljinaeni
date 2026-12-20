@@ -1,4 +1,5 @@
 import asyncio
+import io
 import os
 import time
 
@@ -60,3 +61,19 @@ async def test_no_url_or_failure_is_quiet(monkeypatch, tmp_path):
     await asyncio.sleep(0)
 
     assert not (tmp_path / "letter_from_도윤.wav").exists()
+
+
+def test_download_sends_own_user_agent(tmp_path, monkeypatch):
+    # Cloudflare가 파이썬 기본 User-Agent를 403으로 막아서 이름 안내음을 하나도 못 받았다
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append(request)
+        return io.BytesIO(b"RIFF")
+
+    monkeypatch.setattr(sender_voice.urllib.request, "urlopen", fake_urlopen)
+
+    sender_voice._download("https://example.test/api/voices/x", tmp_path / "a.wav")
+
+    assert requests[0].get_header("User-agent") == "jaljinaeni-device"
+    assert (tmp_path / "a.wav").read_bytes() == b"RIFF"

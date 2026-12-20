@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from agent import hardware
@@ -156,6 +158,7 @@ def mailbox(monkeypatch):
     device._flag = FakeFlag(log)
     device._buzzer = FakeBuzzer(log)
     device._paper_sensor = FakeSensor()
+    controller.on_letter_received = device._on_letter_received
     controller.on_letter_printed = device._on_letter_printed
     controller.on_pressed = device._on_pressed
     return controller, device, sender, log, now
@@ -165,9 +168,15 @@ def _letter(letter_id=1):
     return {"id": letter_id, "type": "text", "sender_name": "도윤", "content": "안녕", "created_at": "2026-12-07T00:00:00Z"}
 
 
+async def _announced():
+    """따로 도는 도착 알림(_announce_letter)이 끝날 때까지 기다린다."""
+    await asyncio.sleep(0.02)
+
+
 async def _print(controller, letter):
     # 받아서 인쇄가 끝날 때까지 (run_print_worker와 같은 순서)
     await controller._enqueue_letter(letter)
+    await _announced()
     data = await controller._queue.get()
     await controller._print_with_retry(data)
     controller._waiting_ids.discard(data["id"])
@@ -222,6 +231,7 @@ async def test_without_gpio_devices_only_logs(monkeypatch):
     controller = MailboxController(FakePrinter(), retry_delay=0)
     controller.attach_sender(Recorder())
     device = MailboxHardware(controller, use_gpio=False, sounds=FakeSounds(log))
+    controller.on_letter_received = device._on_letter_received
     controller.on_letter_printed = device._on_letter_printed
 
     await _print(controller, _letter())
@@ -260,8 +270,6 @@ async def test_flag_detaches_after_moving(monkeypatch):
 
 
 async def test_watch_loop_sends_read_when_sensor_stops_seeing_paper(mailbox, monkeypatch):
-    import asyncio
-
     monkeypatch.setattr(hardware, "PAPER_POLL_SECONDS", 0.01)
     controller, device, sender, _, now = mailbox
     device.paper_watcher = PaperRemovalWatcher(watch_delay=0, gone_seconds=0.5, give_up_seconds=15)
@@ -323,10 +331,8 @@ class FakeVoiceCache:
 async def test_sender_voice_prefetched_before_print_and_awaited(mailbox):
     controller, device, sender, log, now = mailbox
     device._voice_cache = FakeVoiceCache(log)
-    controller.on_letter_received = device._on_letter_received
     letter = {**_letter(), "sender_voice_url": "/api/voices/abc"}
 
-    await controller._enqueue_letter(letter)
     await _print(controller, letter)
 
     assert log[0] == ("prefetch", "letter_from_도윤", "/api/voices/abc")
@@ -353,3 +359,51 @@ async def test_arcade_reply_without_letter_plays_no_letter_only(mailbox):
     assert sender.sent == []
     # 부저·깃발·LED 없이 안내음만
     assert log == [("sound", "no_letter")]
+
+
+async def test_announces_before_printing_and_watches_paper_after(mailbox):
+    controller, device, sender, log, _ = mailbox
+
+    await controller._enqueue_letter(_letter())
+    await _announced()
+
+    # 인쇄를 시작하기 전인데 벌써 알렸다
+    assert log == [("flag", "up"), ("led", "on"), ("beep", 2), ("sound", "letter_arrived")]
+    assert sender.sent == []
+    assert device.paper_watcher.armed is False
+
+    log.clear()
+    await controller._print_with_retry(await controller._queue.get())
+    assert log == []
+    assert device.paper_watcher.armed is True
+
+
+async def test_failed_letter_is_not_announced_again(mailbox):
+    controller, device, sender, log, _ = mailbox
+    letter = _letter()
+    await controller._enqueue_letter(letter)
+    await _announced()
+    controller._waiting_ids.discard(1)
+    controller._failed_letters[1] = await controller._queue.get()
+    log.clear()
+
+    await controller.retry_failed_letters()
+    await _announced()
+
+    assert log == []
+
+
+async def test_reply_before_voice_keeps_reply_sound(mailbox):
+    controller, device, sender, log, _ = mailbox
+
+    class SlowVoiceCache(FakeVoiceCache):
+        async def wait(self, sound_name, timeout):
+            await device.press("love")
+
+    device._voice_cache = SlowVoiceCache(log)
+    await controller._enqueue_letter(_letter())
+    await _announced()
+
+    sounds = [entry for entry in log if entry[0] == "sound"]
+    assert sounds == [("sound", "reply_love")]
+    assert log[-1] == ("flag", "down")
