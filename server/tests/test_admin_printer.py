@@ -108,6 +108,17 @@ def test_print_layout_command_carries_paper(client):
     assert message == {"event": "print_layout_command", "data": {"layout": "a4", "paper": "roll"}}
 
 
+@pytest.mark.parametrize("paper", ["narrow57", "narrow37"])
+def test_print_layout_command_accepts_narrow_rolls(client, paper):
+    with client.websocket_connect("/ws/device/mailbox-a") as websocket:
+        client.post(
+            "/api/admin/devices/mailbox-a/print-layout", json={"layout": "receipt", "paper": paper}, headers=ADMIN
+        )
+        message = websocket.receive_json()
+
+    assert message["data"] == {"layout": "receipt", "paper": paper}
+
+
 def test_bad_paper_is_rejected(client):
     response = client.post(
         "/api/admin/devices/mailbox-a/print-layout", json={"layout": "a4", "paper": "letter"}, headers=ADMIN

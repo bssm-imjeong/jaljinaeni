@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from agent.printer import DEFAULT_PAPER, PAPERS, CupsPrinter, FilePrinter, Printer, host_reachable
+from agent.printer import DEFAULT_PAPER, PAPER_NARROW_57, PAPERS, CupsPrinter, FilePrinter, Printer, host_reachable
 from agent.render import DEFAULT_PRINT_LAYOUT, PRINT_LAYOUTS
 
 logger = logging.getLogger(__name__)
@@ -117,6 +117,10 @@ def _read_layout_file(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+# 폭을 나누기 전에 파이에 저장해 둔 값. 그대로 두면 A4로 돌아가므로 57mm로 읽는다.
+LEGACY_PAPERS = {"narrow": PAPER_NARROW_57}
+
+
 def load_print_layout(path: Path) -> str | None:
     """저장한 인쇄 크기. 없거나 깨졌으면 None (.env PRINT_LAYOUT을 쓴다)."""
     data = _read_layout_file(path)
@@ -128,9 +132,10 @@ def load_print_layout(path: Path) -> str | None:
 
 
 def load_print_paper(path: Path) -> str | None:
-    """저장한 용지(a4 / roll). 없으면 None (.env PRINT_PAPER를 쓴다)."""
+    """저장한 용지(PAPERS). 없으면 None (.env PRINT_PAPER를 쓴다)."""
     data = _read_layout_file(path)
     paper = data.get("paper") if data else None
+    paper = LEGACY_PAPERS.get(paper, paper) if isinstance(paper, str) else None
     return paper if paper in PAPERS else None
 
 
@@ -221,7 +226,7 @@ class PrinterSetup:
             if layout not in PRINT_LAYOUTS:
                 raise ValueError("인쇄 크기는 receipt 또는 a4예요")
             if paper not in PAPERS:
-                raise ValueError("용지는 a4 또는 roll이에요")
+                raise ValueError(f"용지는 {', '.join(PAPERS)} 중 하나예요")
             if self._layout_path is not None:
                 save_printer_settings(self._layout_path, {"layout": layout, "paper": paper})
         except (ValueError, OSError) as error:

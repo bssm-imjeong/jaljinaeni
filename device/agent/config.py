@@ -89,7 +89,7 @@ class Config:
     device_token: str | None = None
     # 인쇄 크기: receipt(58mm 감열지 모양, 기본) / a4(A4 한 장 꽉 차게)
     print_layout: str = "receipt"
-    # 용지: a4(A4 낱장, 기본) / roll(A4 폭 롤지, 내용 길이만큼만)
+    # 용지: a4(A4 낱장, 기본) / roll(A4 폭 롤지, 내용 길이만큼만) / narrow57, narrow37(좁은 감열 롤)
     print_paper: str = "a4"
 
     @property
@@ -171,8 +171,10 @@ def _load_env_config() -> Config:
 
 def _print_paper() -> str:
     paper = os.getenv("PRINT_PAPER", "").strip().lower() or "a4"
-    if paper not in ("a4", "roll"):
-        raise RuntimeError(f"PRINT_PAPER must be a4 or roll, got {paper!r}")
+    from agent.printer import PAPERS
+
+    if paper not in PAPERS:
+        raise RuntimeError(f"PRINT_PAPER must be one of {PAPERS}, got {paper!r}")
     return paper
 
 

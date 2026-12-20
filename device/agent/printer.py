@@ -13,6 +13,7 @@ python-escpos는 블로킹 호출이라 에이전트에서는 asyncio.to_thread�
 from __future__ import annotations
 
 import logging
+import os
 import re
 import shutil
 import socket
@@ -172,9 +173,13 @@ def save_a4_pdf(image: Image.Image, path: Path) -> int:
 
 
 # 용지: a4(A4 낱장, 짧은 편지도 한 장 길이) / roll(A4 폭 롤지, 내용 길이만큼만 쓴다)
+# / narrow57, narrow37(A4 폭 프린터 가운데에 넣은 57mm, 37mm 감열 롤)
 PAPER_SHEET = "a4"
 PAPER_ROLL = "roll"
-PAPERS = (PAPER_SHEET, PAPER_ROLL)
+PAPER_NARROW_57 = "narrow57"
+PAPER_NARROW_37 = "narrow37"
+NARROW_ROLL_WIDTHS_MM = {PAPER_NARROW_57: 57.0, PAPER_NARROW_37: 37.0}
+PAPERS = (PAPER_SHEET, PAPER_ROLL, *NARROW_ROLL_WIDTHS_MM)
 DEFAULT_PAPER = PAPER_SHEET
 ROLL_MARGIN_PX = 118  # 위아래 약 1cm
 # 맥 드라이버가 받는 사용자 지정 용지 최대 길이(4251pt ≈ 1499mm)보다 조금 짧게
@@ -200,6 +205,49 @@ def letter_to_roll_pages(image: Image.Image, scale: int = A4_SCALE) -> list[Imag
     return pages
 
 
+# 좁은 롤 가운데가 A4 폭 인쇄 헤드의 왼쪽 끝에서 몇 mm인지. 한쪽으로 치우쳐 나오면 .env NARROW_ROLL_CENTER_MM으로 고친다.
+DEFAULT_NARROW_ROLL_CENTER_MM = A4_WIDTH_MM / 2
+NARROW_SIDE_MARGIN_MM = 2.0  # 롤 양쪽 가장자리는 비운다 (롤이 조금 흔들려도 글자가 잘리지 않게)
+
+
+def narrow_roll_center_mm(width_mm: float) -> float:
+    """롤 가운데 위치(mm). 값이 잘못됐거나 롤이 A4 폭을 벗어나면 한가운데를 쓴다."""
+    value = os.getenv("NARROW_ROLL_CENTER_MM", "").strip()
+    if not value:
+        return DEFAULT_NARROW_ROLL_CENTER_MM
+    try:
+        center = float(value)
+    except ValueError:
+        center = -1.0
+    if not width_mm / 2 <= center <= A4_WIDTH_MM - width_mm / 2:
+        logger.error("NARROW_ROLL_CENTER_MM=%r is not usable; using the center of the page", value)
+        return DEFAULT_NARROW_ROLL_CENTER_MM
+    return center
+
+
+def _mm_to_px(mm: float) -> int:
+    return round(mm / 25.4 * A4_DPI)
+
+
+def letter_to_narrow_roll_pages(image: Image.Image, center_mm: float, width_mm: float) -> list[Image.Image]:
+    """편지를 좁은 롤 폭에 맞춰 A4 폭 쪽의 롤 자리에 놓는다. 종이는 롤 자리에만 있으므로 그 밖은 비워 둔다."""
+    gray = image.convert("L")
+    content_width = _mm_to_px(width_mm - NARROW_SIDE_MARGIN_MM * 2)
+    if gray.width != content_width:
+        height = max(1, round(gray.height * content_width / gray.width))
+        gray = gray.resize((content_width, height), Image.Resampling.LANCZOS)
+    left = _mm_to_px(center_mm) - content_width // 2
+    usable_height = ROLL_MAX_HEIGHT_PX - ROLL_MARGIN_PX * 2
+    page_height = min(gray.height, usable_height) + ROLL_MARGIN_PX * 2
+    pages: list[Image.Image] = []
+    for top in range(0, gray.height, usable_height):
+        part = gray.crop((0, top, gray.width, min(top + usable_height, gray.height)))
+        page = Image.new("L", (A4_WIDTH_PX, page_height), 255)
+        page.paste(part, (left, ROLL_MARGIN_PX))
+        pages.append(page)
+    return pages
+
+
 def roll_media_option(page_height_px: int) -> str:
     """롤지 한 쪽 길이에 맞춘 CUPS 사용자 지정 용지. 예) media=Custom.210x95mm"""
     height_mm = -(-page_height_px * 254 // (A4_DPI * 10))  # 올림
@@ -208,9 +256,13 @@ def roll_media_option(page_height_px: int) -> str:
 
 def save_letter_pdf(image: Image.Image, path: Path, paper: str = DEFAULT_PAPER) -> tuple[int, str | None]:
     """용지에 맞춰 PDF로 저장한다. (쪽수, 롤지면 media 옵션 / 낱장이면 None)"""
-    if paper != PAPER_ROLL:
+    if paper in NARROW_ROLL_WIDTHS_MM:
+        width_mm = NARROW_ROLL_WIDTHS_MM[paper]
+        pages = letter_to_narrow_roll_pages(image, narrow_roll_center_mm(width_mm), width_mm)
+    elif paper == PAPER_ROLL:
+        pages = letter_to_roll_pages(image)
+    else:
         return save_a4_pdf(image, path), None
-    pages = letter_to_roll_pages(image)
     pages[0].save(path, "PDF", resolution=A4_DPI, save_all=True, append_images=pages[1:])
     return len(pages), roll_media_option(pages[0].height)
 

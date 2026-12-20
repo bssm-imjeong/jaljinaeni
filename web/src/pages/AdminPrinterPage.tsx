@@ -30,6 +30,8 @@ const PRINT_LAYOUT_OPTIONS: { value: PrintLayout; label: string; description: st
 ];
 
 const PAPER_OPTIONS: { value: PrintPaper; label: string; description: string }[] = [
+  { value: 'narrow57', label: '57mm 롤 (시연용)', description: '글씨가 커요. 프린터 가운데에 넣어요' },
+  { value: 'narrow37', label: '37mm 롤 (체험용)', description: '종이를 적게 써요. 프린터 가운데에 넣어요' },
   { value: 'roll', label: '롤지', description: '편지 길이만큼만 써요 (A4 폭)' },
   { value: 'a4', label: 'A4 낱장', description: '짧은 편지도 A4 한 장 길이' },
 ];
@@ -284,7 +286,7 @@ function PrinterResult({ printer }: { printer: DevicePrinterStatus | null }) {
   if (!printer) return <p className="text-sm text-cocoa-soft">아직 우체통이 알려 준 프린터 상태가 없어요</p>;
   const where = printer.mode === 'cups' ? `맥 ${printer.host ?? '?'} / ${printer.queue ?? '?'}` : printer.mode;
   const layout = printer.layout === 'a4' ? 'A4 꽉 차게' : printer.layout === 'receipt' ? '영수증 모양' : '알 수 없음';
-  const paper = printer.paper === 'roll' ? '롤지' : printer.paper === 'a4' ? 'A4 낱장' : '용지 알 수 없음';
+  const paper = PAPER_OPTIONS.find((option) => option.value === printer.paper)?.label ?? '용지 알 수 없음';
   let result: string;
   if (!printer.ok) result = `❌ 적용 실패: ${printer.error ?? '알 수 없음'}`;
   else if (printer.reachable === false) result = '❌ 맥에 연결 안 됨 (631)';
