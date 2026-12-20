@@ -27,6 +27,14 @@ class PairDeviceResponse(BaseModel):
     alerts: list[DeviceAlertResponse]
 
 
+class LetterDestinationResponse(BaseModel):
+    """웹에서 쓴 편지가 인쇄될 우체통"""
+
+    id: str
+    name: str
+    online: bool
+
+
 class ResidentResponse(BaseModel):
     """우체통을 같이 쓰는 어르신"""
 
@@ -44,6 +52,8 @@ class DeviceResponse(BaseModel):
     # 화면 순서대로. 아직 등록하지 않은 우체통은 빈 목록이다
     residents: list[ResidentResponse]
     pair: PairDeviceResponse | None
+    # 편지가 인쇄될 우체통. 보통은 짝, 시연 모드면 이 우체통이다. 없으면 편지를 보낼 수 없다
+    letter_destination: LetterDestinationResponse | None
     online: bool
     last_seen: datetime | None
     alerts: list[DeviceAlertResponse]

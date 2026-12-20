@@ -1,3 +1,4 @@
+from app.core.config import settings
 from app.devices.model import Device
 from app.letters import service as letter_service
 from app.letters.model import Letter
@@ -211,3 +212,46 @@ def test_get_letter_unknown_returns_404(client, login):
     login()
 
     assert client.get("/api/letters/9999").status_code == 404
+
+
+def test_demo_mode_prints_at_scanned_mailbox(client, login, monkeypatch):
+    # 시연 모드: QR을 찍은 우체통(mailbox-a)에서 바로 인쇄된다.
+    monkeypatch.setattr(settings, "PRINT_AT_SCANNED_MAILBOX", True)
+    login()
+
+    with client.websocket_connect("/ws/device/mailbox-a") as websocket:
+        websocket.send_json({"event": "heartbeat", "data": {}})
+        response = _send(client)
+        message = websocket.receive_json()
+
+    assert response.status_code == 201
+    assert response.json()["to_device"] == "mailbox-a"
+    assert message["event"] == "new_letter"
+    assert message["data"]["id"] == response.json()["id"]
+    assert client.get("/api/devices/mailbox-a").json()["letter_destination"]["id"] == "mailbox-a"
+
+
+def test_demo_mode_shows_own_letter_as_sent_and_button_reply_as_received(client, db, login, monkeypatch):
+    monkeypatch.setattr(settings, "PRINT_AT_SCANNED_MAILBOX", True)
+    login()
+    _send(client)
+    letter_service.create_quick_reply(db, "mailbox-a", "love")
+
+    letters = client.get("/api/devices/mailbox-a/letters").json()["letters"]
+
+    assert [(letter["type"], letter["direction"]) for letter in letters] == [("quick", "received"), ("text", "sent")]
+
+
+def test_demo_mode_works_without_pair(client, db, login, monkeypatch):
+    monkeypatch.setattr(settings, "PRINT_AT_SCANNED_MAILBOX", True)
+    db.get(Device, "mailbox-a").pair_id = None
+    db.commit()
+    login()
+
+    assert _send(client).status_code == 201
+
+
+def test_letter_destination_is_pair_by_default(client, login):
+    login()
+
+    assert client.get("/api/devices/mailbox-a").json()["letter_destination"]["id"] == "mailbox-b"

@@ -82,10 +82,10 @@ const STATUS_MESSAGES: Record<LetterStatus, { title: string; description: string
 function LetterStatus({ letter }: { letter: Letter }) {
   const navigate = useNavigate();
   // 내가 보낸 편지는 내 우체통(from_device)에서 나가 짝 우체통(to_device)에서 인쇄된다.
-  // 받는 우체통 이름은 내 우체통 정보의 pair에서 읽는다. 못 불러와도 화면은 그대로 보여준다.
+  // 받는 우체통 이름은 내 우체통 정보의 letter_destination에서 읽는다 (시연 모드면 내 우체통). 못 불러와도 화면은 그대로 보여준다.
   const deviceId = letter.from_device ?? letter.to_device ?? '';
   const deviceQuery = useDevice(deviceId);
-  const recipientName = deviceQuery.data?.pair?.name ?? '받는 우체통';
+  const recipientName = deviceQuery.data?.letter_destination?.name ?? '받는 우체통';
   const message = STATUS_MESSAGES[letter.status];
 
   return (

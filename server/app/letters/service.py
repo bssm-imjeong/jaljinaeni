@@ -4,6 +4,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.devices.model import Device, Resident
+from app.devices.service import letter_destination_id
 from app.letters.model import Letter
 from app.letters.schemas import LetterCreate
 from app.relationships.model import Relationship
@@ -30,9 +31,11 @@ def send_letter(db: Session, my_device: Device, user: User, letter_in: LetterCre
     보낸 사람 이름은 닉네임(없으면 구글 이름)이다. 받는 사람(relationship_id)을 고르면 그 호칭을 편지에 복사해 둔다.
 
     QR로 등록한 우체통은 내 우체통이다. 편지는 거기서 나가서 상대 우체통에서 인쇄된다.
+    시연 모드(PRINT_AT_SCANNED_MAILBOX)면 내 우체통에서 바로 인쇄된다.
     우체통이 있는지, 이 사용자가 등록했는지는 라우터에서 먼저 확인한다.
     """
-    if my_device.pair_id is None:
+    to_device_id = letter_destination_id(my_device)
+    if to_device_id is None:
         raise NoPairDeviceError
 
     relationship = None
@@ -43,7 +46,7 @@ def send_letter(db: Session, my_device: Device, user: User, letter_in: LetterCre
 
     letter = Letter(
         from_device=my_device.id,
-        to_device=my_device.pair_id,
+        to_device=to_device_id,
         from_user_id=user.id,
         type="text",
         sender_name=user.display_name,

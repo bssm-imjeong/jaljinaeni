@@ -13,6 +13,13 @@ def get_device(db: Session, device_id: str) -> Device | None:
     return db.get(Device, device_id)
 
 
+def letter_destination_id(my_device: Device) -> str | None:
+    """웹에서 쓴 편지가 인쇄될 우체통. 보통은 짝이고, 시연 모드면 QR을 찍은 그 우체통이다 (docs/SPEC.md F1)."""
+    if settings.PRINT_AT_SCANNED_MAILBOX:
+        return my_device.id
+    return my_device.pair_id
+
+
 def touch_last_seen(db: Session, device_id: str) -> None:
     device = db.get(Device, device_id)
     if device is None:

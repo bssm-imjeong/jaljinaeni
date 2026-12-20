@@ -193,6 +193,8 @@ Response `204`. 내 관계가 아니면 `404`. 이미 보낸 편지의 호칭은
 
 `device_id`는 로그인한 사람이 QR로 등록한 **내 우체통**이다. 편지는 내 우체통의 짝(`pair_id`), 곧 **상대 우체통**으로 가서 인쇄된다.
 
+시연 모드(서버 `.env` `PRINT_AT_SCANNED_MAILBOX=true`)에서는 짝이 아니라 **`device_id` 우체통 자신**에서 인쇄된다 (`from_device`와 `to_device`가 같다). 짝이 없어도 보낼 수 있다. 편지함에서는 웹 편지가 `sent`, 버튼 답장이 `received`로 나온다.
+
 예: `mailbox-a`에 등록한 사람이 `POST /api/devices/mailbox-a/letters`를 부르면 `mailbox-b`에서 인쇄된다.
 
 Request
@@ -215,7 +217,7 @@ Response `201`: Letter 객체 (`status`는 `sent`)
 | 401 | 로그인 안 함 |
 | 403 | 그 우체통에 등록한 가족이 아님 |
 | 404 | `device_id` 우체통이 없음 |
-| 409 | 내 우체통에 짝(상대 우체통)이 없음 |
+| 409 | 내 우체통에 짝(상대 우체통)이 없음 (시연 모드에서는 나지 않음) |
 | 422 | 내용이 비었거나 너무 김 |
 
 상대 우체통이 연결돼 있으면 응답 뒤에 바로 `new_letter`를 보낸다. 연결이 없어도 201을 돌려주고, 나중에 연결되면 보낸다.
@@ -300,6 +302,7 @@ Response `200` (로그인 안 함 `401`, 등록한 가족이 아님 `403`, 없�
       }
     ]
   },
+  "letter_destination": { "id": "mailbox-b", "name": "가족 우체통", "online": false },
   "online": true,
   "last_seen": "2026-11-18T09:41:12Z",
   "alerts": []
@@ -309,7 +312,8 @@ Response `200` (로그인 안 함 `401`, 등록한 가족이 아님 `403`, 없�
 - `residents`: 이 우체통을 같이 쓰는 어르신 ([DB.md residents](DB.md#residents)). 화면 순서(`sort_order`)대로 나온다. 정하지 않은 우체통은 빈 목록이다.
   - 웹은 2명 이상이면 편지 쓰기에서 받는 분(이름 / 모두에게)을 고르게 하고, 0~1명이면 묻지 않는다.
 - `online`: 마지막 heartbeat가 90초 이내면 true
-- `pair`: 짝(상대) 우체통. 내 편지가 인쇄되는 곳이다. 짝이 없으면 `null`이고, 그때는 편지를 보낼 수 없다(`409`). 있으면 `{ id, name, online, last_seen, last_activity_at, alerts }`
+- `letter_destination`: 내 편지가 인쇄될 우체통 `{ id, name, online }`. 보통은 `pair`와 같고, 시연 모드(`PRINT_AT_SCANNED_MAILBOX=true`)면 이 우체통이다. `null`이면 편지를 보낼 수 없다(`409`).
+- `pair`: 짝(상대) 우체통. 짝이 없으면 `null`이다. 있으면 `{ id, name, online, last_seen, last_activity_at, alerts }`
   - `last_activity_at`: 짝 우체통에서 마지막으로 읽음이나 버튼 답장이 있었던 시각
   - `alerts`: 상대 우체통에 붙은 알림 (내가 보낸 편지를 안 읽음, 상대 우체통 연결 끊김). 모양은 아래 `alerts`와 같다. 웹의 상대 화면이 보여준다.
 - `alerts`: 내 우체통에 붙은 알림. 등록한 사람이 본다. `type`은 `unread`(이 우체통으로 간 편지를 안 읽음), `offline`(이 우체통 연결 끊김)

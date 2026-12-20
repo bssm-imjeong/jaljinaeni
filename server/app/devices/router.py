@@ -10,6 +10,7 @@ from app.devices.schemas import (
     DeviceJoinRequest,
     DeviceJoinResponse,
     DeviceResponse,
+    LetterDestinationResponse,
     PairDeviceResponse,
     ResidentResponse,
 )
@@ -69,11 +70,22 @@ def get_device(
             alerts=open_alert_responses(db, pair.id),
         )
 
+    destination_id = service.letter_destination_id(device)
+    destination = service.get_device(db, destination_id) if destination_id else None
+    destination_response = None
+    if destination is not None:
+        destination_response = LetterDestinationResponse(
+            id=destination.id,
+            name=destination.name,
+            online=service.is_online(destination),
+        )
+
     return DeviceResponse(
         id=device.id,
         name=device.name,
         residents=[ResidentResponse.model_validate(r) for r in service.list_residents(db, device.id)],
         pair=pair_response,
+        letter_destination=destination_response,
         online=service.is_online(device),
         last_seen=device.last_seen,
         alerts=open_alert_responses(db, device.id),

@@ -65,12 +65,21 @@ export interface Resident {
   name: string;
 }
 
+/** 웹에서 쓴 편지가 인쇄될 우체통 */
+export interface LetterDestination {
+  id: string;
+  name: string;
+  online: boolean;
+}
+
 export interface Device {
   id: string;
   name: string;
   /** 화면 순서대로. 정하지 않은 우체통은 빈 목록 */
   residents: Resident[];
   pair: PairDevice | null;
+  /** 편지가 인쇄될 우체통. 보통은 짝, 서버가 시연 모드면 이 우체통. 없으면 편지를 보낼 수 없다 */
+  letter_destination: LetterDestination | null;
   online: boolean;
   last_seen: string | null;
   alerts: DeviceAlert[];
