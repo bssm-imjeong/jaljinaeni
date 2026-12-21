@@ -1,9 +1,15 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { KeyRound, Loader2, LogOut, Printer, RefreshCw } from 'lucide-react';
+import { KeyRound, Loader2, LogOut, Printer, RefreshCw, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import { fetchDeviceErrors, fetchPrinterProblems, type DeviceError, type PrinterProblem } from '../api/admin';
+import {
+  fetchDeviceErrors,
+  fetchLetterStats,
+  fetchPrinterProblems,
+  type DeviceError,
+  type PrinterProblem,
+} from '../api/admin';
 import { getErrorStatus } from '../api/client';
 import { AdminGate } from '../components/AdminGate';
 import { AdminTokenChangeForm } from '../components/AdminTokenChangeForm';
@@ -52,6 +58,13 @@ function ErrorList({ token, onTokenChanged, onLogout }: ErrorListProps) {
     retry: (failureCount, error) => getErrorStatus(error) !== 401 && failureCount < 2,
   });
 
+  const letterStatsQuery = useQuery({
+    queryKey: ['admin', 'letter-stats', token],
+    queryFn: () => fetchLetterStats(token),
+    refetchInterval: REFRESH_MS,
+    retry: (failureCount, error) => getErrorStatus(error) !== 401 && failureCount < 2,
+  });
+
   const status = errorsQuery.isError ? getErrorStatus(errorsQuery.error) : undefined;
 
   return (
@@ -71,7 +84,10 @@ function ErrorList({ token, onTokenChanged, onLogout }: ErrorListProps) {
           </Link>
           <button
             type="button"
-            onClick={() => errorsQuery.refetch()}
+            onClick={() => {
+              errorsQuery.refetch();
+              letterStatsQuery.refetch();
+            }}
             className="flex items-center gap-1 rounded-field border-2 border-kraft bg-paper px-3 py-2 font-bold"
           >
             <RefreshCw size={18} aria-hidden className={errorsQuery.isFetching ? 'animate-spin' : ''} />
@@ -112,6 +128,20 @@ function ErrorList({ token, onTokenChanged, onLogout }: ErrorListProps) {
         />
       )}
       {tokenChanged && <Notice tone="ok">관리자 토큰을 바꿨어요. 이제 새 토큰으로 들어와야 해요.</Notice>}
+
+      {letterStatsQuery.data && (
+        <section className="flex items-center gap-3 rounded-card border-2 border-kraft bg-paper px-4 py-3">
+          <Users size={28} aria-hidden className="text-postbox-red" />
+          <p>
+            <span className="text-sm text-cocoa-soft">편지를 쓴 계정</span>
+            <span className="block font-display text-3xl">{letterStatsQuery.data.writers}명</span>
+          </p>
+          <p className="ml-auto text-right text-sm text-cocoa-soft">
+            보낸 편지 {letterStatsQuery.data.letters}통
+            <span className="block">버튼 답장은 빼고 세요</span>
+          </p>
+        </section>
+      )}
 
       <DemoModeSwitch token={token} />
       <SelfTestPanel token={token} />
