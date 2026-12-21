@@ -1,7 +1,7 @@
 import logging
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.admin.model import DeviceError
@@ -42,3 +42,12 @@ def record_device_error(db: Session, device_id: str, data: dict[str, Any]) -> De
 def list_device_errors(db: Session, limit: int) -> list[DeviceError]:
     statement = select(DeviceError).order_by(DeviceError.created_at.desc(), DeviceError.id.desc()).limit(limit)
     return list(db.scalars(statement))
+
+
+def count_letter_writers(db: Session) -> tuple[int, int]:
+    """웹에서 편지를 한 번이라도 보낸 계정 수와 그 편지 수. 버튼 답장(보낸 계정 없음)은 세지 않는다."""
+    statement = select(func.count(func.distinct(Letter.from_user_id)), func.count(Letter.id)).where(
+        Letter.from_user_id.is_not(None)
+    )
+    writers, letters = db.execute(statement).one()
+    return writers, letters

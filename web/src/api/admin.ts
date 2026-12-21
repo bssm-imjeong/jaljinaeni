@@ -36,6 +36,17 @@ export async function fetchDeviceErrors(adminToken: string, limit = 100): Promis
   return response.data.errors;
 }
 
+/** 편지를 쓴 계정 수와 그 편지 수 (GET /api/admin/letter-stats). 버튼 답장은 세지 않는다. */
+export interface LetterStats {
+  writers: number;
+  letters: number;
+}
+
+export async function fetchLetterStats(adminToken: string): Promise<LetterStats> {
+  const response = await apiClient.get<LetterStats>('/api/admin/letter-stats', { headers: adminHeaders(adminToken) });
+  return response.data;
+}
+
 /** 시연 모드: 켜면 편지가 짝이 아니라 QR을 찍은 그 우체통에서 인쇄된다 (/api/admin/demo-mode) */
 export async function fetchDemoMode(adminToken: string): Promise<boolean> {
   const response = await apiClient.get<{ enabled: boolean }>('/api/admin/demo-mode', {

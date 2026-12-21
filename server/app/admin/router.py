@@ -11,6 +11,7 @@ from app.admin.schemas import (
     DemoMode,
     DeviceErrorListResponse,
     DeviceErrorResponse,
+    LetterStatsResponse,
     PrinterProblemListResponse,
     PrinterProblemResponse,
     PrintLayoutCommandRequest,
@@ -155,6 +156,19 @@ def list_device_errors(
     """우체통이 3번 다시 해도 안 돼서 포기한 오류를 최신순으로 돌려준다."""
     errors = service.list_device_errors(db, limit)
     return DeviceErrorListResponse(errors=[DeviceErrorResponse.model_validate(error) for error in errors])
+
+
+@router.get(
+    "/letter-stats",
+    response_model=LetterStatsResponse,
+    summary="편지를 쓴 계정 수 (관리자)",
+    dependencies=[Depends(require_admin)],
+    responses={401: {"description": "관리자 아님"}},
+)
+def get_letter_stats(db: Session = Depends(get_db)) -> LetterStatsResponse:
+    """웹에서 편지를 한 번이라도 보낸 계정 수. 버튼 답장은 세지 않는다."""
+    writers, letters = service.count_letter_writers(db)
+    return LetterStatsResponse(writers=writers, letters=letters)
 
 
 @router.post(

@@ -20,6 +20,13 @@ class DeviceErrorListResponse(BaseModel):
     errors: list[DeviceErrorResponse]
 
 
+class LetterStatsResponse(BaseModel):
+    """편지를 쓴 계정 수(writers)와 그 계정들이 보낸 편지 수(letters)"""
+
+    writers: int
+    letters: int
+
+
 class SoundCommandRequest(BaseModel):
     """스피커 소리 테스트 명령. youtube는 url, play는 name, volume은 volume이 필요하다."""
 
