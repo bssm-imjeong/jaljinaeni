@@ -387,6 +387,12 @@ Response `200`: `{"errors": [{"id", "device_id", "letter_id", "code", "detail", 
 | 401 | 토큰이 없거나 틀림 |
 | 503 | 관리자 토큰이 없거나 토큰 파일을 못 읽음 |
 
+### GET /api/admin/letter-stats (관리자)
+
+[관리자 인증](#관리자-인증) 필요(401). 웹에서 편지를 한 번이라도 보낸 계정 수(`writers`)와 그 편지 수(`letters`). 보낸 계정이 없는 버튼 답장은 세지 않는다. `/admin` 위쪽에 보여 준다.
+
+Response `200`: `{ "writers": 2, "letters": 3 }`
+
 ### PUT /api/admin/token (관리자)
 
 관리자 토큰을 바꾼다. [관리자 인증](#관리자-인증) 필요 (지금 토큰, 또는 토큰을 잊었으면 구글 관리자 로그인). 관리자 화면 `/admin`의 [토큰 바꾸기]가 부른다.
